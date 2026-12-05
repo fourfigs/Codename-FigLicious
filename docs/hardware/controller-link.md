@@ -6,8 +6,8 @@ The controllers use a dedicated 3.3 V UART with a common ground.
 
 | XIAO ESP32-S3 | Waveshare ESP32-C5 |
 | --- | --- |
-| D6 / GPIO43 TX | GPIO24 RX |
-| D7 / GPIO44 RX | GPIO26 TX |
+| D6 / GPIO43 TX | GPIO9 RX |
+| D7 / GPIO44 RX | GPIO10 TX |
 | GND | GND |
 
 Do not connect either UART signal to 5 V. The shared 5 V power system and the
