@@ -28,9 +28,9 @@ in separate documents so each part can be reviewed independently.
 5. Unknown module variants, voltage requirements, and antenna bands remain
    explicit blockers rather than assumptions in firmware.
 
-## Planned documents
+## Specifications
 
-- Power distribution and bring-up sequence
+- [Power distribution and bring-up](power-distribution.md)
 - XIAO ESP32-S3 and Wio-SX1262 assignments
 - Waveshare ESP32-C5 peripheral assignments
 - S3-to-C5 communication contract
