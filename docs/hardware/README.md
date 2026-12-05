@@ -31,6 +31,6 @@ in separate documents so each part can be reviewed independently.
 ## Specifications
 
 - [Power distribution and bring-up](power-distribution.md)
-- XIAO ESP32-S3 and Wio-SX1262 assignments
+- [XIAO ESP32-S3 radio assignments](xiao-s3-radio-map.md)
 - Waveshare ESP32-C5 peripheral assignments
 - S3-to-C5 communication contract
