@@ -32,5 +32,5 @@ in separate documents so each part can be reviewed independently.
 
 - [Power distribution and bring-up](power-distribution.md)
 - [XIAO ESP32-S3 radio assignments](xiao-s3-radio-map.md)
-- Waveshare ESP32-C5 peripheral assignments
+- [Waveshare ESP32-C5 peripheral assignments](waveshare-c5-pin-map.md)
 - S3-to-C5 communication contract
