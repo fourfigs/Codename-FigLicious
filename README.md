@@ -10,6 +10,13 @@ Open [`dashboard-preview/index.html`](dashboard-preview/index.html) in a desktop
 
 Future functionality will be introduced one feature at a time in its own branch.
 
+## Hardware development
+
+The current hardware plan and its open decisions are tracked in
+[`docs/hardware`](docs/hardware/README.md). Hardware changes are developed on
+focused feature branches and merged into `dev` before application features are
+added.
+
 ## Upstream foundation
 
 - Piglet v3.06: <https://github.com/Hamspiced/piglet/releases/tag/v3.06>
