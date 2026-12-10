@@ -26,6 +26,11 @@
 #include "sighting_history.h"
 #include "pig_web.h"
 #include "tattle_tale.h"
+#include "hardware_profile.h"
+#include "little_pig_ui.h"
+#include "button_input.h"
+#include "piezo_feedback.h"
+#include "active_probe_timing.h"
 
 namespace {
 
@@ -56,6 +61,9 @@ struct RawTouch {
 BoardPins pins;
 AppState app;
 WardriverUI ui;
+LittlePigUI littleUi;
+ButtonInput buttonInput;
+PiezoFeedback piezo;
 HardwareSerial gpsUart(1);
 Preferences prefs;
 BLEScan *bleScan = nullptr;
@@ -80,6 +88,10 @@ uint32_t lastScanRequest = 0;
 uint8_t cueMode = 0;
 bool holdChannelPending = false;
 uint32_t holdChannelRequestedMs = 0;
+uint32_t piezoToneUntil = 0;
+uint32_t activePrepareAt = 0;
+bool activeRadioPrepared = false;
+ActiveProbeTiming activeProbeTiming;
 
 bool endsWithIgnoreCase(const char *text, const char *suffix) {
   if (!text || !suffix) return false;
@@ -452,10 +464,12 @@ void exportCsv() {
   notice(message);
 }
 
-void requestPassiveScan() {
+void requestActiveScan() {
   if (!app.labAcknowledged || !app.scanningEnabled || !app.wifiReady || app.historyLoading || PigWeb::connecting() || wifiScanPending || app.bleScanInProgress || app.captureChannel || app.reconnectActive) return;
   lastScanRequest = millis();
-  const int16_t result = WiFi.scanNetworks(true, true, true, kWifiDwellMs, app.tattle.active ? app.tattle.channel : 0);
+  // Active probe discovery plus show_hidden complements the promiscuous-frame
+  // SSID evidence parser without raw frame injection or non-stock radio APIs.
+  const int16_t result = WiFi.scanNetworks(true, true, false, kWifiDwellMs, app.tattle.active ? app.tattle.channel : 0);
   if (result == WIFI_SCAN_FAILED) {
     app.wifiScanFailed = true;
     app.wifiScanInProgress = false;
@@ -534,22 +548,137 @@ void pollWifiScan() {
 }
 
 void loadPreferences() {
-  prefs.begin("wardriver", true);
+  prefs.begin(kPreferencesNamespace, true);
   app.honorNomap = prefs.getBool("nomap", true);
   app.labAcknowledged = prefs.getBool("labok", false);
   cueMode = prefs.getUChar("cue", 0);
+  app.beepEnabled = prefs.getBool("beep-on", true);
+  app.beepMuted = prefs.getBool("beep-mute", false);
   prefs.end();
+  piezo.configure(app.beepEnabled, app.beepMuted);
   app.labCheckboxChecked = false;
 }
 
 void saveLabAcknowledgement() {
-  prefs.begin("wardriver", false);
+  prefs.begin(kPreferencesNamespace, false);
   prefs.putBool("labok", true);
   prefs.end();
   app.labAcknowledged = true;
 }
 
 void prunePrivacyExcluded();
+
+const ContactObservation* activeProbeTarget() {
+  for (uint8_t i = 0; i < app.contactCount; ++i) {
+    const auto& contact = app.contacts[i];
+    if (contact.protocol == ContactProtocol::Wifi && !contact.isClient && !strcasecmp(contact.address, app.reconnectBssid)) return &contact;
+  }
+  return nullptr;
+}
+
+bool parseMac(const char* value, uint8_t out[6]) {
+  unsigned bytes[6];
+  if (!value || sscanf(value, "%02x:%02x:%02x:%02x:%02x:%02x", &bytes[0], &bytes[1], &bytes[2], &bytes[3], &bytes[4], &bytes[5]) != 6) return false;
+  for (uint8_t i = 0; i < 6; ++i) out[i] = static_cast<uint8_t>(bytes[i]);
+  return true;
+}
+
+void finishActiveProbe(bool cancelled) {
+  WiFi.disconnect(false, false);
+  activeProbeTiming.stop();
+  if (app.sdAvailable) {
+    const bool exists = SD.exists("/reconnect-tests.csv");
+    File log = SD.open("/reconnect-tests.csv", FILE_APPEND);
+    if (log) {
+      if (!exists) log.println("uptime_ms,mode,ssid,bssid,attempts,eapol,pmkids,m1,m2,m3,m4,outcome");
+      log.printf("%lu,%s,\"%s\",%s,%u,%lu,%lu,%lu,%lu,%lu,%lu,%s\n",
+                 static_cast<unsigned long>(millis()), app.reconnectCollectHandshake ? "handshake" : "pmkid",
+                 app.reconnectSsid, app.reconnectBssid, app.reconnectAttempts,
+                 static_cast<unsigned long>(app.monitorEapol), static_cast<unsigned long>(app.pmkidProbeFinds),
+                 static_cast<unsigned long>(app.monitorKeyFrames[0]), static_cast<unsigned long>(app.monitorKeyFrames[1]),
+                 static_cast<unsigned long>(app.monitorKeyFrames[2]), static_cast<unsigned long>(app.monitorKeyFrames[3]),
+                 cancelled ? "cancelled" : "completed");
+      log.close();
+    }
+  }
+  if (cancelled) snprintf(app.activeProbeOutcome, sizeof(app.activeProbeOutcome), "Cancelled after %u attempt(s)", app.reconnectAttempts);
+  else snprintf(app.activeProbeOutcome, sizeof(app.activeProbeOutcome), "Completed: %lu EAPOL / %lu PMKID",
+                static_cast<unsigned long>(app.monitorEapol), static_cast<unsigned long>(app.pmkidProbeFinds));
+  PacketCapture::stop(app);
+  app.reconnectActive = app.pmkidProbeActive = false;
+  app.reconnectCollectHandshake = false;
+  app.activeProbeStartedMs = 0; app.captureChannel = 0; app.monitoringActive = false;
+  activeRadioPrepared = false; setCaptureChannel(0); app.scanningEnabled = true;
+  notice(cancelled ? "ACTIVE TEST CANCELLED / SCANNING RESUMED" : "ACTIVE TEST COMPLETE / RESULTS LOGGED");
+}
+
+void startRequestedActiveProbe() {
+  const ContactObservation* target = activeProbeTarget();
+  app.activeProbeRequested = false;
+  if (!app.labAcknowledged || !target || !target->channel || !target->name[0] || target->hiddenSsid ||
+      !app.sdAvailable || app.captureWriteFailed || app.historyLoading || app.tattle.active || app.reconnectActive) {
+    app.reconnectBssid[0] = 0; notice("ACTIVE TEST NEEDS VISIBLE WPA AP + SD + LAB CONFIRM"); return;
+  }
+  if (target->security == WifiSecurity::Open || target->security == WifiSecurity::Wep) {
+    app.reconnectBssid[0] = 0; notice("ACTIVE TEST REQUIRES WPA/WPA2/WPA3 TARGET"); return;
+  }
+  if (app.webEnabled) PigWeb::toggle(app);  // association test owns the station interface
+  if (wifiScanPending) esp_wifi_scan_stop();
+  if (app.bleScanInProgress && bleScan) bleScan->stop();
+  PacketCapture::stop(app);
+  strlcpy(app.reconnectSsid, target->name, sizeof(app.reconnectSsid));
+  app.reconnectChannel = target->channel;
+  app.reconnectCollectHandshake = app.activeProbeHandshake;
+  app.reconnectAttempts = 0; app.reconnectAccepted = 0;
+  app.monitorEapol = app.monitorPmkids = app.pmkidProbeFinds = 0;
+  memset(app.monitorKeyFrames, 0, sizeof(app.monitorKeyFrames));
+  strlcpy(app.monitorSsid, target->name, sizeof(app.monitorSsid));
+  strlcpy(app.monitorBssid, target->address, sizeof(app.monitorBssid));
+  strlcpy(app.monitorStation, app.observerMac, sizeof(app.monitorStation));
+  strlcpy(app.pmkidProbeStation, app.observerMac, sizeof(app.pmkidProbeStation));
+  app.reconnectActive = app.pmkidProbeActive = app.monitoringActive = app.scanningEnabled = true;
+  app.captureChannel = target->channel; app.activeProbeStartedMs = 0;
+  activePrepareAt = millis(); activeRadioPrepared = false;
+  notice(app.reconnectCollectHandshake ? "PREPARING BOUNDED HANDSHAKE ATTEMPT" : "PREPARING BOUNDED PMKID ATTEMPT");
+}
+
+void pollActiveProbe() {
+  if (app.activeProbeRequested && !app.reconnectActive) startRequestedActiveProbe();
+  if (!app.reconnectActive) return;
+  if (wifiScanPending || app.bleScanInProgress) {
+    if (millis() - activePrepareAt > 3000) finishActiveProbe(true);
+    return;
+  }
+  if (!activeRadioPrepared) {
+    if (setCaptureChannel(app.reconnectChannel) != ESP_OK) { finishActiveProbe(true); return; }
+    activeRadioPrepared = true;
+    return;  // PacketCapture::poll enables capture on the next loop.
+  }
+  if (!app.captureActive) {
+    if (app.captureWriteFailed || millis() - activePrepareAt > 5000) finishActiveProbe(true);
+    return;
+  }
+  if (!app.activeProbeStartedMs) {
+    app.activeProbeStartedMs = millis();
+    activeProbeTiming.begin(app.reconnectCollectHandshake, millis());
+  }
+  if (activeProbeTiming.attemptDue(millis())) {
+    uint8_t bssid[6];
+    if (!parseMac(app.reconnectBssid, bssid)) { finishActiveProbe(true); return; }
+    WiFi.disconnect(false, false);
+    WiFi.begin(app.reconnectSsid, "PIGlicious-Invalid-Lab-Probe-Key", app.reconnectChannel, bssid, true);
+    activeProbeTiming.attempted(millis()); app.reconnectAttempts = activeProbeTiming.attempts();
+  }
+  if (activeProbeTiming.expired(millis())) finishActiveProbe(false);
+}
+
+void queueSelectedActiveProbe(bool handshake) {
+  if (app.reconnectActive) { finishActiveProbe(true); return; }
+  ContactObservation contact; char station[18];
+  if (!ui.selectedWifiTarget(app, contact, station)) { notice("SELECT A VISIBLE WPA AP FIRST"); return; }
+  strlcpy(app.reconnectBssid, contact.address, sizeof(app.reconnectBssid));
+  app.activeProbeHandshake = handshake; app.activeProbeRequested = true;
+}
 
 void handleUiAction(UiAction action) {
   if (action == UiAction::ToggleLabCheck) {
@@ -564,16 +693,17 @@ void handleUiAction(UiAction action) {
 
   switch (action) {
     case UiAction::ToggleScanning:
+      if (app.reconnectActive) { finishActiveProbe(true); break; }
       if (app.tattle.active) { TattleTale::cancel(app, "Stopped by operator"); app.scanningEnabled = false; PacketCapture::stop(app); break; }
       app.scanningEnabled = !app.scanningEnabled;
       tripAnchored = false;
-      if (app.scanningEnabled) requestPassiveScan();
+      if (app.scanningEnabled) requestActiveScan();
       else if (app.bleScanInProgress) bleScan->stop();
       if (!app.scanningEnabled) { PacketCapture::stop(app); app.monitoringActive = false; }
       break;
     case UiAction::StartPassiveScan:
       app.scanningEnabled = true;
-      requestPassiveScan();
+      requestActiveScan();
       break;
     case UiAction::OpenSdBrowser:
       refreshSdDirectory();
@@ -608,9 +738,11 @@ void handleUiAction(UiAction action) {
       else notice("CANNOT RESUME SCAN / CHECK RADIO");
       break;
     case UiAction::SendReconnectBurst:
-    case UiAction::SendReconnectHandshake:
     case UiAction::ProbeSelectedPmkid:
-      notice("PASSIVE BETA / USE TATTLE TALE WATCH");
+      queueSelectedActiveProbe(false);
+      break;
+    case UiAction::SendReconnectHandshake:
+      queueSelectedActiveProbe(true);
       break;
     case UiAction::MonitorSelectedWifi:
       selectMonitorTarget();
@@ -643,7 +775,7 @@ void handleUiAction(UiAction action) {
     case UiAction::TogglePrivacyNomap:
       app.honorNomap = !app.honorNomap;
       prunePrivacyExcluded();
-      prefs.begin("wardriver", false);
+      prefs.begin(kPreferencesNamespace, false);
       prefs.putBool("nomap", app.honorNomap);
       prefs.end();
       break;
@@ -656,14 +788,14 @@ void handleUiAction(UiAction action) {
 
   if (action == UiAction::SetCueSilent || action == UiAction::SetCueBeep ||
       action == UiAction::SetCueVibration || action == UiAction::SetCueBoth) {
-    prefs.begin("wardriver", false);
+    prefs.begin(kPreferencesNamespace, false);
     prefs.putUChar("cue", cueMode);
     prefs.end();
   }
 }
 
 void initializeRadios() {
-  // Station mode with no connection; all Wi-Fi discovery requests are passive.
+  // Station mode with no connection; discovery uses the stock active scan API.
   WiFi.persistent(false);
   WiFi.setAutoReconnect(false);
   app.wifiReady = WiFi.mode(WIFI_STA);
@@ -675,11 +807,11 @@ void initializeRadios() {
     } else app.wifiReady = false;
   }
 
-  // BLE scan mode remains passive; Classic Bluetooth is not available on C5.
+  // Active BLE discovery requests scan responses; Classic Bluetooth is not available on C5.
   BLEDevice::init("");
   bleScan = BLEDevice::getScan();
   if (bleScan) {
-    bleScan->setActiveScan(false);
+    bleScan->setActiveScan(true);
     bleScan->setInterval(160);
     bleScan->setWindow(80);
     app.bleAvailable = true;
@@ -693,28 +825,37 @@ void initializeGps() {
 
 void initializeSharedBusPins() {
   // Keep every active-low peripheral deselected while SPI and display start.
-  pinMode(pins.tftCs, OUTPUT);
-  pinMode(pins.touchCs, OUTPUT);
+  if (pins.tftCs >= 0) pinMode(pins.tftCs, OUTPUT);
+  if (pins.touchCs >= 0) pinMode(pins.touchCs, OUTPUT);
   pinMode(pins.sdCs, OUTPUT);
-  pinMode(pins.nrfCsn, OUTPUT);
-  pinMode(pins.ccCs, OUTPUT);
-  digitalWrite(pins.tftCs, HIGH);
-  digitalWrite(pins.touchCs, HIGH);
+  if (pins.nrfCsn >= 0) pinMode(pins.nrfCsn, OUTPUT);
+  if (pins.ccCs >= 0) pinMode(pins.ccCs, OUTPUT);
+  if (pins.tftCs >= 0) digitalWrite(pins.tftCs, HIGH);
+  if (pins.touchCs >= 0) digitalWrite(pins.touchCs, HIGH);
   digitalWrite(pins.sdCs, HIGH);
-  digitalWrite(pins.nrfCsn, HIGH);
-  digitalWrite(pins.ccCs, HIGH);
-  pinMode(pins.nrfCe, OUTPUT);
-  digitalWrite(pins.nrfCe, LOW);
+  if (pins.nrfCsn >= 0) digitalWrite(pins.nrfCsn, HIGH);
+  if (pins.ccCs >= 0) digitalWrite(pins.ccCs, HIGH);
+  if (pins.nrfCe >= 0) { pinMode(pins.nrfCe, OUTPUT); digitalWrite(pins.nrfCe, LOW); }
+#if defined(FIGLICIOUS_LITTLE_PIG)
+  SPI.begin(pins.spiSck, pins.spiMiso, pins.spiMosi, -1);
+#endif
 }
 
 void refreshUi() {
   if (app.headless) return;
   if (millis() - lastUiDraw < kUiRefreshMs) return;
   lastUiDraw = millis();
+#if defined(FIGLICIOUS_LITTLE_PIG)
+  littleUi.draw(app);
+#else
   ui.draw(app);
+#endif
 }
 
 void pollTouch() {
+#if defined(FIGLICIOUS_LITTLE_PIG)
+  return;
+#else
   if (app.headless) return;
   uint16_t x = 0, y = 0;
   const bool down = readCalibratedTouch(x, y);
@@ -733,6 +874,43 @@ void pollTouch() {
     ui.draw(app);
     lastUiDraw = millis();
   }
+#endif
+}
+
+void savePiezoSettings() {
+  prefs.begin(kPreferencesNamespace, false);
+  prefs.putBool("beep-on", app.beepEnabled);
+  prefs.putBool("beep-mute", app.beepMuted);
+  prefs.end();
+}
+
+void pollButton() {
+#if defined(FIGLICIOUS_LITTLE_PIG)
+  const ButtonEvent event = buttonInput.update(digitalRead(pins.button) == LOW, millis());
+  if (event == ButtonEvent::None) return;
+  if (event == ButtonEvent::ShortPress) {
+    littleUi.nextPage(); piezo.cue(0);
+  } else if (event == ButtonEvent::DoublePress) {
+    piezo.toggleMuted(); app.beepMuted = piezo.muted(); savePiezoSettings();
+    if (!app.beepMuted) piezo.cue(1);
+  } else if (event == ButtonEvent::SettingsHold) {
+    littleUi.openSettings(); piezo.cue(1);
+  } else if (littleUi.page() == LittlePigUI::Page::Settings) {
+    piezo.setEnabled(!piezo.enabled()); app.beepEnabled = piezo.enabled(); savePiezoSettings();
+    if (app.beepEnabled) piezo.cue(1);
+  } else {
+    handleUiAction(UiAction::ToggleScanning); piezo.cue(app.scanningEnabled ? 1 : 2);
+  }
+  littleUi.draw(app, true); lastUiDraw = millis();
+#endif
+}
+
+void pollPiezo() {
+#if defined(FIGLICIOUS_LITTLE_PIG)
+  if (!app.beepAvailable || millis() < piezoToneUntil) return;
+  PiezoTone next;
+  if (piezo.next(next)) { tone(pins.buzzer, next.frequency, next.durationMs); piezoToneUntil = millis() + next.durationMs + 15; }
+#endif
 }
 
 void prunePrivacyExcluded() {
@@ -749,29 +927,43 @@ void prunePrivacyExcluded() {
 
 void setup() {
   Serial.begin(115200);
-  Serial.printf("PIG-licious %s / XiaoC5 passive beta\n", PIG_VERSION);
+  Serial.printf("PIG-licious %s / %s / XiaoC5 active discovery beta\n", PIG_VERSION, kDeviceLabel);
   delay(50);
   loadPreferences();
   initializeSharedBusPins();
+#if defined(FIGLICIOUS_LITTLE_PIG)
+  app.headless = !littleUi.begin(Wire, pins);
+  Serial.println(app.headless ? "No OLED detected / headless mode" : "SSD1306 OLED detected at 0x3C");
+  pinMode(pins.button, INPUT_PULLUP); buttonInput.reset(digitalRead(pins.button) == LOW, millis());
+  pinMode(pins.buzzer, OUTPUT); digitalWrite(pins.buzzer, LOW); app.beepAvailable = true;
+  littleUi.draw(app, true);
+#else
   app.headless = !ui.begin(SPI, pins);
   Serial.println(app.headless ? "No display detected / headless mode" : "ST7796 display detected");
   ui.drawLoading(app, 1);
+#endif
   initializeStorage();
+#if !defined(FIGLICIOUS_LITTLE_PIG)
   ui.drawLoading(app, 2);
+#endif
   initializeGps();
   pollGps();
+#if !defined(FIGLICIOUS_LITTLE_PIG)
   ui.drawLoading(app, 3);
+#endif
   initializeRadios();
   SightingHistory::begin(app);
   PigWeb::begin(app, handleUiAction);
   pollGps();
+#if !defined(FIGLICIOUS_LITTLE_PIG)
   ui.drawLoading(app, 4);
+#endif
   // Briefly show the completed checks while continuing to service GPS.
   const uint32_t readyAt = millis();
   while (millis() - readyAt < 650) { pollGps(); delay(5); }
-  pinMode(pins.touchCs, OUTPUT);
-  digitalWrite(pins.touchCs, HIGH);
+  if (pins.touchCs >= 0) { pinMode(pins.touchCs, OUTPUT); digitalWrite(pins.touchCs, HIGH); }
 
+#if !defined(FIGLICIOUS_LITTLE_PIG)
   if (!app.headless && !loadTouchCalibration()) {
     if (!calibrateTouch()) {
       ui.drawCalibrationError();
@@ -779,10 +971,15 @@ void setup() {
       Serial.println("Touch calibration failed / headless mode");
     }
   }
+#endif
 
   if (app.headless && !app.webEnabled) PigWeb::toggle(app);
   app.runStartedMs = millis();
+#if defined(FIGLICIOUS_LITTLE_PIG)
+  littleUi.draw(app, true);
+#else
   ui.draw(app, true);
+#endif
   lastUiDraw = millis();
 }
 
@@ -794,7 +991,10 @@ void loop() {
   TattleTale::poll(app);
   pollWifiScan();
   pollBleScan();
+  pollActiveProbe();
   pollTouch();
+  pollButton();
+  pollPiezo();
   if (holdChannelPending && !app.reconnectActive) {
     if (!wifiScanPending && !app.bleScanInProgress) {
       const esp_err_t result = setCaptureChannel(app.captureChannel);
@@ -805,7 +1005,7 @@ void loop() {
       holdChannelPending = false; PacketCapture::stop(app); app.monitoringActive = false; app.captureChannel = 0; notice("CHANNEL HOLD CANCELLED / SCAN BUSY");
     }
   }
-  if (app.scanningEnabled && !app.captureChannel && !app.reconnectActive && !wifiScanPending && !app.bleScanInProgress && millis() - lastScanRequest >= 500) requestPassiveScan();
+  if (app.scanningEnabled && !app.captureChannel && !app.reconnectActive && !wifiScanPending && !app.bleScanInProgress && millis() - lastScanRequest >= 500) requestActiveScan();
   if (millis() - lastLogRefresh > kLogRefreshMs) {
     lastLogRefresh = millis();
     if (app.sdAvailable) refreshSdDirectory();

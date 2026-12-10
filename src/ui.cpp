@@ -730,10 +730,13 @@ void WardriverUI::drawDetail(const AppState& state) {
     text(18, 160, line, C_MUTED, C_BG);
     snprintf(line, sizeof(line), "TARGET: %s", !strcmp(reconnectStation_, "FF:FF:FF:FF:FF:FF") ? "ALL CLIENTS ON THIS AP" : reconnectStation_);
     button(12, 176, 456, 26, line, C_AMBER);
-    button(12, 207, 456, 31, "OPEN PASSIVE RECOVERY WATCH", C_CYAN);
+    button(12, 207, 222, 31, state.reconnectActive && !state.reconnectCollectHandshake ? "STOP PMKID TEST" : "ACTIVE PMKID ATTEMPT", C_PINK, state.reconnectActive && !state.reconnectCollectHandshake);
+    button(246, 207, 222, 31, state.reconnectActive && state.reconnectCollectHandshake ? "STOP HANDSHAKE" : "HANDSHAKE ATTEMPT", C_CYAN, state.reconnectActive && state.reconnectCollectHandshake);
     snprintf(line, sizeof(line), "TARGET FRAMES %lu / EAPOL %lu / PMKID %lu", (unsigned long)state.monitorFrames, (unsigned long)state.monitorEapol, (unsigned long)state.monitorPmkids);
     text(18, 249, line, C_CYAN, C_BG);
-    if (state.pmkidProbeStation[0]) snprintf(line, sizeof(line), "TESTER %s / PROBE PMKIDS %lu", state.pmkidProbeStation, (unsigned long)state.pmkidProbeFinds);
+    if (state.reconnectActive) snprintf(line, sizeof(line), "ATTEMPT %u / TESTER %s / PMKIDS %lu", state.reconnectAttempts, state.pmkidProbeStation, (unsigned long)state.pmkidProbeFinds);
+    else if (state.activeProbeOutcome[0]) snprintf(line, sizeof(line), "%s", state.activeProbeOutcome);
+    else if (state.pmkidProbeStation[0]) snprintf(line, sizeof(line), "TESTER %s / PROBE PMKIDS %lu", state.pmkidProbeStation, (unsigned long)state.pmkidProbeFinds);
     else snprintf(line, sizeof(line), "XIAO %s / M1 %lu M2 %lu M3 %lu M4 %lu", state.observerMac, (unsigned long)state.monitorKeyFrames[0], (unsigned long)state.monitorKeyFrames[1], (unsigned long)state.monitorKeyFrames[2], (unsigned long)state.monitorKeyFrames[3]);
     text(18, 268, line, C_MUTED, C_BG);
     return;
@@ -875,7 +878,8 @@ UiAction WardriverUI::handleTouch(uint16_t x, uint16_t y, uint32_t heldMs, const
         return UiAction::MonitorSelectedWifi;
       }
       if (reconnectPanel_ && y >= 207 && y < 238) {
-        reconnectPanel_ = false; tattlePanel_ = true;
+        if (state.reconnectActive) return UiAction::ToggleScanning;
+        return x < 240 ? UiAction::ProbeSelectedPmkid : UiAction::SendReconnectHandshake;
       }
       if (!reconnectPanel_ && !foxhunting_ && y >= 241 && y < 272) return state.captureChannel ? UiAction::ResumeChannelScan : UiAction::HoldWifiChannel;
     }

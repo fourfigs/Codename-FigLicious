@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <SD.h>
 #include <Preferences.h>
+#include "hardware_profile.h"
 #include <esp_heap_caps.h>
 #include <stddef.h>
 #include <string.h>
@@ -129,7 +130,7 @@ void begin(AppState& state) {
   }
   if (!index || !cache) { state.historyWriteFailed = true; return; }
   memset(index, 0, capacity * sizeof(Index)); memset(cache, 0, cacheSize * sizeof(Cached));
-  if (!session) { Preferences prefs; prefs.begin("pig-history", false); session = prefs.getUInt("session", 0) + 1; if (!session) session = 1; prefs.putUInt("session", session); prefs.end(); }
+  if (!session) { Preferences prefs; prefs.begin(kHistoryPreferencesNamespace, false); session = prefs.getUInt("session", 0) + 1; if (!session) session = 1; prefs.putUInt("session", session); prefs.end(); }
   const bool exists = SD.exists(path);
   journal = SD.open(path, exists ? "r+" : "w+");
   if (!journal) { state.historyWriteFailed = true; return; }

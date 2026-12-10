@@ -1,11 +1,24 @@
 # XIAO C5 beta packages
 
-`VERSION` is the single version source. Use `MAJOR.MINOR.PATCH-beta.N`, beginning with `0.1.0-beta.1`. Increase the beta number whenever build sources change after a successful package. The build refuses a lower packaged version or changed source content under an existing version. It also refuses to replace an existing package with different binaries or tool versions.
+`VERSION` is the single version source and uses `MAJOR.MINOR.PATCH-beta.N`. The current implementation is `0.1.0-beta.3`; the beta number changed because package policy refuses to reuse an already packaged version after build inputs change.
 
-Run `pio run -e wardriver` from the project root. The version appears at startup, on the display loading screen, in `/api/state`, and in the web footer. The build generates `include/version.h`; do not edit it directly.
+Build both hardware editions from the project root:
 
-Successful builds create `builds/XiaoC5/<version>/` with versioned component BIN files and a merged BIN. The manifest records SHA-256 checksums, source fingerprint, package versions, flash offsets, and the build profile. The merge places each original component at its builder-supplied offset with erased-flash padding and verifies every component byte. Flash the merged image at `0x0`, or the separate components at the offsets in `FLASHING.txt`. No device is flashed automatically.
+```sh
+pio run -e wardriver -e little_pig
+```
 
-This package is a passive beta: scanning, received-packet logging, hidden-name observations, and manual reboot/reconnection watches. Active deauthentication and PMKID-provocation implementations were removed from the packaged source. The supplied patched archive is preserved locally but is not linked or committed with this beta. The standard SDK archive is used. Earlier `release/` binaries are not this beta.
+`wardriver` remains the Big Pig environment. `little_pig` selects the fixed Little Pig OLED/button/piezo profile. The build generates `include/version.h`; do not edit it directly.
 
-A successful compile and merge do not verify display wiring, touch, SD, GPS, radio behavior, or recovery on physical hardware.
+Successful builds create edition-specific packages:
+
+```text
+builds/XiaoC5/<version>/BigPig/
+builds/XiaoC5/<version>/LittlePig/
+```
+
+Every directory contains versioned component BIN files, a merged BIN, `FLASHING.txt`, `SHA256SUMS` and `manifest.json`. The manifest identifies the environment/hardware edition, source fingerprint, linked `updated-lib/libnet80211.a` fingerprint, package versions, flash offsets and hardware-validation status. Flash the merged image at `0x0`, or the separate components at the documented offsets, never both sets.
+
+Discovery uses active Wi-Fi probes and active BLE scan requests. Hidden-network resolution also retains received beacon, probe-response, association and reassociation evidence. Active PMKID/handshake association attempts require lab confirmation, a selected visible WPA-family AP or a hidden AP. Writable SD storage is needed if you wish to save, else you just see live results. They use an intentionally invalid test key, deauthentication frames, disconnect the dashboard during the test, and write captured evidence plus `/reconnect-tests.csv`.
+
+A successful compile, merge and checksum verification do not validate display wiring, button timing on physical hardware, SD electrical compatibility, GPS reception, piezo rating, radio discovery, PMKID/EAPOL behavior or recovery on a physical device.

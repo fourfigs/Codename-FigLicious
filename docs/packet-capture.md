@@ -1,10 +1,12 @@
-# Packet capture and passive recovery observation
+# Packet capture, discovery and recovery observation
 
 ## Hardware and build status
 
 The target is the Seeed XIAO ESP32-C5, the combined ST7796S/XPT2046/microSD module, and an ATGM336H GPS connected by its TX line to D7/GPIO12 at 9600 baud. All display, touch and SD operations stay on the main task because they share SPI. The Wi-Fi callback copies frames to a queue; it never writes to SD or draws the screen.
 
-This passive beta links the standard SDK Wi-Fi library. The supplied archive is preserved locally but is not selected by the beta build. Active deauthentication and PMKID-provocation implementations are excluded from the beta source and package.
+Both hardware editions link the repository copy at `updated-lib/libnet80211.a`; the build manifest records its SHA-256. Discovery uses the normal active Wi-Fi scan API and active BLE scan responses. The firmware does not send deauthentication frames.
+
+For a selected visible WPA-family lab AP, the device can run a bounded active PMKID attempt (two association starts over ten seconds) or handshake attempt (three association starts over sixteen seconds). It uses an intentionally invalid test key, captures received association/EAPOL/PMKID evidence, stops automatically, and appends observed counts to `/reconnect-tests.csv`. These attempts require lab confirmation and writable SD storage, and temporarily own the station interface, so the dashboard disconnects until re-enabled.
 
 See [versioned beta builds](beta-builds.md) for the current build process and output layout. The old `release/figlicious.bin` predates these source changes. Physical-device behavior remains unverified.
 
@@ -61,4 +63,4 @@ Raw capture keeps all delivered traffic on the current channel. `focus_session`,
 
 Recovery watches are passive. Use **TATTLE TALE** to observe a manual AP reboot or client reconnection. The UI records observed association responses and traffic, with missing observations reported as incomplete evidence. See [Tattle Tale](tattle-tale.md) for result semantics and limits.
 
-The implementation uses Espressif's [promiscuous receive APIs and driver-task callback model](https://docs.espressif.com/projects/esp-idf/en/v5.5.2/esp32c5/api-guides/wifi.html#wi-fi-sniffer-mode). The passive beta uses the SDK library and does not transmit raw test frames.
+The implementation uses Espressif's promiscuous receive APIs and driver-task callback model for capture. Active tests use the normal station association API and do not transmit injected raw frames.

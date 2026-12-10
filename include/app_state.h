@@ -156,6 +156,10 @@ struct AppState {
   TattleState tattle;
   LabStation labStations[kMaxLabStations];
   bool reconnectActive = false;
+  bool activeProbeRequested = false;
+  bool activeProbeHandshake = false;
+  uint32_t activeProbeStartedMs = 0;
+  char activeProbeOutcome[80] = {};
   char reconnectSsid[33] = {};
   char reconnectBssid[18] = {};
   char reconnectStation[18] = {};  // broadcast is FF:FF:FF:FF:FF:FF
@@ -182,6 +186,8 @@ struct AppState {
   ContactObservation contacts[kMaxContacts];
   bool touchCalibrated = false;
   bool beepAvailable = false;
+  bool beepEnabled = true;
+  bool beepMuted = false;
   bool vibrationAvailable = false;
 };
 

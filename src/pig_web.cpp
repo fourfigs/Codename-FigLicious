@@ -5,6 +5,7 @@
 #include "packet_capture.h"
 #include "client_facts.h"
 #include "tattle_tale.h"
+#include "hardware_profile.h"
 #include <Arduino.h>
 #include <WebServer.h>
 #include <WiFi.h>
@@ -21,11 +22,9 @@ namespace {
 WebServer server(80);
 AppState* state = nullptr;
 void (*dispatch)(UiAction) = nullptr;
-String ssid, password, host;
+String ssid, password, host, setupSsid;
 bool joining = false, pendingSwitch = false, resumeScan = false;
 uint32_t joinSince = 0, switchAt = 0, lastStatus = 0;
-constexpr char kSetupSsid[] = "Figlicious";
-constexpr char kSetupPassword[] = "Figlicious-Setup";
 
 String quote(const char* value) {
   String out = "\"";
@@ -44,7 +43,7 @@ void headers() {
 bool auth(bool mutation = false) {
   headers();
   const char* loginKey = state->headless || state->webProvisioning ? kSetupPassword : state->webKey;
-  if (!server.authenticate("BigPig", loginKey)) { server.requestAuthentication(BASIC_AUTH, "PIG-licious local dashboard"); return false; }
+  if (!server.authenticate(kWebUsername, loginKey)) { server.requestAuthentication(BASIC_AUTH, "PIG-licious local dashboard"); return false; }
   if (mutation && server.header("X-PIGlicious-Request") != "local") { server.send(403, "text/plain", "A local dashboard request is required"); return false; }
   if (mutation && server.hasHeader("Origin") && server.header("Origin") != "http://" + server.hostHeader()) { server.send(403, "text/plain", "Origin mismatch"); return false; }
   return true;
@@ -114,11 +113,13 @@ void snapshot() {
   startJson();
   String out = "{\"phase\":" + quote(phase().c_str()) + ",\"scanning\":" + String(state->scanningEnabled ? "true" : "false") + ",\"channel\":" + String(state->lastRxChannel);
   out += ",\"version\":" + quote(PIG_VERSION);
+  out += ",\"hardware\":" + quote(kHardwareEdition);
   out += ",\"headless\":" + String(state->headless ? "true" : "false") + ",\"labAcknowledged\":" + (state->labAcknowledged ? "true" : "false");
   out += ",\"uptimeMs\":" + String(millis()) + ",\"channelAgeMs\":" + String(uint32_t(millis() - state->lastRxMs)) + ",\"observer\":" + quote(state->observerMac);
   out += ",\"frames\":" + String(state->capturedFrames) + ",\"drops\":" + String(state->captureDropped) + ",\"eapol\":" + String(state->captureEapol) + ",\"pmkids\":" + String(state->capturePmkids);
   out += ",\"known\":" + String(state->knownDevices) + ",\"repeat\":" + String(state->repeatDevices) + ",\"review\":" + String(state->reviewDevices);
   out += ",\"historyLoading\":" + String(state->historyLoading ? "true" : "false") + ",\"historyError\":" + (state->historyWriteFailed ? "true" : "false") + ",\"historyFull\":" + (state->historyFull ? "true" : "false") + ",\"captureError\":" + (state->captureWriteFailed ? "true" : "false");
+  out += ",\"activeProbe\":{\"active\":" + String(state->reconnectActive ? "true" : "false") + ",\"mode\":" + quote(state->reconnectCollectHandshake ? "handshake" : "pmkid") + ",\"attempts\":" + String(state->reconnectAttempts) + ",\"eapol\":" + String(state->monitorEapol) + ",\"pmkids\":" + String(state->pmkidProbeFinds) + ",\"outcome\":" + quote(state->activeProbeOutcome) + '}';
   out += ",\"gps\":{\"fix\":" + String(state->gps.hasFix ? "true" : "false") + ",\"lat\":" + String(state->gps.latitude, 7) + ",\"lon\":" + String(state->gps.longitude, 7) + '}';
   out += ",\"pig\":{\"mood\":" + quote(state->pigMood) + ",\"message\":" + quote(state->pigMessage) + ",\"level\":" + String(state->pigLevel) + '}';
   out += ",\"web\":{\"status\":" + quote(state->webStatus) + ",\"ssid\":" + quote(state->webSsid) + ",\"host\":" + quote(host.c_str()) + "},\"contacts\":[";
@@ -186,6 +187,17 @@ void scan() {
   if (state->scanningEnabled != (value == "1") && dispatch) dispatch(UiAction::ToggleScanning);
   server.send(200, "application/json", "{\"ok\":true}");
 }
+void activeStart() {
+  if (!auth(true)) return;
+  const String bssid = server.arg("bssid"), mode = server.arg("mode");
+  if (!state->labAcknowledged || !state->sdAvailable) { server.send(409, "text/plain", "Confirm lab use and insert writable SD storage first"); return; }
+  if (!validMac(bssid) || (mode != "pmkid" && mode != "handshake")) { server.send(400, "text/plain", "Select a valid AP and active test mode"); return; }
+  if (state->reconnectActive || state->activeProbeRequested || state->tattle.active) { server.send(409, "text/plain", "Another radio test is already active"); return; }
+  strlcpy(state->reconnectBssid, bssid.c_str(), sizeof(state->reconnectBssid));
+  state->activeProbeHandshake = mode == "handshake";
+  state->activeProbeRequested = true;
+  server.send(202, "application/json", "{\"accepted\":true,\"connectionWillClose\":true}");
+}
 void confirmLab() {
   if (!auth(true)) return;
   if (server.arg("confirmed") != "1" || !dispatch) { server.send(400, "text/plain", "Check the lab-use confirmation first"); return; }
@@ -200,7 +212,7 @@ void configure() {
   bool validPassword = nextPassword.isEmpty() || (nextPassword.length() >= 8 && nextPassword.length() <= 63);
   if (nextPassword.length() == 64) { validPassword = true; for (unsigned i = 0; i < 64; ++i) if (!isxdigit(nextPassword[i])) validPassword = false; }
   if (nextSsid.isEmpty() || nextSsid.length() > 32 || !validPassword) { server.send(400, "text/plain", "Use a 1–32 byte SSID and valid Wi-Fi password"); return; }
-  Preferences prefs; prefs.begin("pig-web", false); prefs.putString("ssid", nextSsid); prefs.putString("wifi-pass", nextPassword); prefs.end();
+  Preferences prefs; prefs.begin(kWebPreferencesNamespace, false); prefs.putString("ssid", nextSsid); prefs.putString("wifi-pass", nextPassword); prefs.end();
   ssid = nextSsid; password = nextPassword;
   resumeScan = state->scanningEnabled;
   if (state->scanningEnabled && dispatch) dispatch(UiAction::ToggleScanning);
@@ -248,9 +260,9 @@ void provision() {
   if (state->scanningEnabled && dispatch) dispatch(UiAction::ToggleScanning);
   PacketCapture::stop(*state); joining = false; state->webConnected = false; state->webProvisioning = true;
   WiFi.setAutoReconnect(false); WiFi.disconnect(false, false); WiFi.mode(WIFI_AP_STA);
-  if (!WiFi.softAP(kSetupSsid, kSetupPassword, 6, false, 2)) strlcpy(state->webStatus, "Setup hotspot could not start", sizeof(state->webStatus));
+  if (!WiFi.softAP(setupSsid.c_str(), kSetupPassword, 6, false, 2)) strlcpy(state->webStatus, "Setup hotspot could not start", sizeof(state->webStatus));
   else strlcpy(state->webStatus, "Join setup hotspot to configure trusted Wi-Fi", sizeof(state->webStatus));
-  strlcpy(state->webSsid, kSetupSsid, sizeof(state->webSsid));
+  strlcpy(state->webSsid, setupSsid.c_str(), sizeof(state->webSsid));
   strlcpy(state->webUrl, "http://192.168.4.1/", sizeof(state->webUrl)); server.begin();
 }
 void connect() {
@@ -264,17 +276,21 @@ void connect() {
 
 void begin(AppState& app, void (*action)(UiAction)) {
   state = &app; dispatch = action;
-  Preferences prefs; prefs.begin("pig-web", false);
+  Preferences prefs; prefs.begin(kWebPreferencesNamespace, false);
   ssid = prefs.getString("ssid", ""); password = prefs.getString("wifi-pass", ""); String key = prefs.getString("key", "");
   if (key.length() != 16) { static const char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; key = ""; for (unsigned i = 0; i < 16; ++i) key += alphabet[esp_random() % (sizeof(alphabet) - 1)]; prefs.putString("key", key); }
   prefs.end(); strlcpy(app.webKey, key.c_str(), sizeof(app.webKey));
   strlcpy(app.webSsid, ssid.c_str(), sizeof(app.webSsid)); strlcpy(app.webStatus, "Web Wi-Fi disabled", sizeof(app.webStatus));
-  host = "pig-licious-"; for (const char* p = app.observerMac + (strlen(app.observerMac) >= 5 ? strlen(app.observerMac) - 5 : 0); *p; ++p) if (*p != ':') host += char(tolower(*p));
+  String suffix;
+  for (const char* p = app.observerMac + (strlen(app.observerMac) >= 5 ? strlen(app.observerMac) - 5 : 0); *p; ++p) if (*p != ':') suffix += char(tolower(*p));
+  host = String(kHostPrefix) + suffix;
+  setupSsid = kLittlePigHardware ? String(kSetupSsidPrefix) + "-" + suffix : "Figlicious";
   const char* tracked[] = {"X-PIGlicious-Request", "Origin"}; server.collectHeaders(tracked, 2);
   server.on("/", HTTP_GET, [] { if (!auth()) return; server.sendHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"); server.send_P(200, "text/html; charset=utf-8", kPigWebHtml); });
   server.on("/api/state", HTTP_GET, snapshot); server.on("/api/history", HTTP_GET, history);
   server.on("/api/tattle/start", HTTP_POST, tattleStart); server.on("/api/tattle/cancel", HTTP_POST, tattleCancel); server.on("/api/clients", HTTP_GET, clients);
   server.on("/api/trust", HTTP_POST, trust); server.on("/api/scan", HTTP_POST, scan); server.on("/api/wifi", HTTP_POST, configure);
+  server.on("/api/active/start", HTTP_POST, activeStart);
   server.on("/api/lab/confirm", HTTP_POST, confirmLab);
   server.on("/api/files", HTTP_GET, files); server.on("/api/file", HTTP_GET, download);
   server.onNotFound([] { if (auth()) server.send(404, "text/plain", "Not found"); });

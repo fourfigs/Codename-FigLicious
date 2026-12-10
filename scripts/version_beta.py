@@ -28,7 +28,7 @@ for path in sorted(files):
     digest.update(hashlib.sha256(path.read_bytes()).digest())
 fingerprint = digest.hexdigest()
 current = tuple(map(int, match.groups()))
-for manifest_path in (root / "builds/XiaoC5").glob("*/manifest.json"):
+for manifest_path in (root / "builds/XiaoC5").glob("**/manifest.json"):
     manifest = json.loads(manifest_path.read_text())
     previous = re.fullmatch(pattern, manifest["version"])
     if previous and tuple(map(int, previous.groups())) > current:
@@ -36,4 +36,4 @@ for manifest_path in (root / "builds/XiaoC5").glob("*/manifest.json"):
     if manifest["version"] == version and manifest["source_sha256"] != fingerprint:
         raise RuntimeError("Source changed: increment VERSION before packaging another beta")
 env.Replace(PIG_BETA_VERSION=version, PIG_SOURCE_SHA256=fingerprint)
-print("PIG-licious " + version + " / XiaoC5 / passive beta")
+print("PIG-licious " + version + " / XiaoC5")

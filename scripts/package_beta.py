@@ -11,9 +11,11 @@ import tempfile
 def package(source, target, env):
     root = Path(env.subst("$PROJECT_DIR"))
     version = env["PIG_BETA_VERSION"]
-    output = root / "builds/XiaoC5" / version
+    pioenv = env.subst("$PIOENV")
+    edition = "LittlePig" if pioenv == "little_pig" else "BigPig"
+    output = root / "builds/XiaoC5" / version / edition
     output.parent.mkdir(parents=True, exist_ok=True)
-    prefix = "pig-licious-" + version + "-XiaoC5"
+    prefix = "PIG-licious-" + edition + "-XIAO-ESP32-C5-" + version
     images = [(int(str(offset), 0), Path(env.subst(str(path))))
               for offset, path in env.get("FLASH_EXTRA_IMAGES", [])]
     images.append((int(env.subst("$ESP32_APP_OFFSET"), 0), Path(str(target[0]))))
@@ -52,15 +54,16 @@ def package(source, target, env):
                 info = json.loads((Path(directory) / "package.json").read_text())
                 packages[name] = info.get("version", "unknown")
         manifest = {"product": "PIG-licious", "version": version, "board": "seeed-xiao-esp32-c5",
-                    "profile": "passive-beta", "flash_size": "8MB", "source_sha256": env["PIG_SOURCE_SHA256"],
+                    "hardware": edition, "environment": pioenv, "profile": "active-discovery-beta",
+                    "flash_size": "8MB", "source_sha256": env["PIG_SOURCE_SHA256"],
                     "platform": json.loads((Path(env.PioPlatform().get_dir()) / "platform.json").read_text())["version"], "packages": packages, "artifacts": artifacts,
-                    "hardware_tested": False, "wifi_library": "standard SDK"}
+                    "hardware_tested": False, "net80211_sha256": env["PIG_NET80211_SHA256"]}
         manifest_text = json.dumps(manifest, indent=2) + "\n"
         if (output / "manifest.json").exists() and (output / "manifest.json").read_text() != manifest_text:
             raise RuntimeError("Packaged inputs or binaries changed; increment VERSION instead of replacing this beta")
         (staging / "manifest.json").write_text(manifest_text)
         (staging / "SHA256SUMS").write_text("".join(item["sha256"] + "  " + item["file"] + "\n" for item in artifacts))
-        instructions = "PIG-licious " + version + " / Seeed XIAO ESP32-C5 / passive beta\n\n"
+        instructions = "PIG-licious " + version + " / " + edition + " / Seeed XIAO ESP32-C5\n\n"
         instructions += "Use either the merged image at 0x0 OR the individual images at the offsets below.\n"
         instructions += "Do not flash both sets. Flashing the merged image overwrites settings in its address range.\n"
         instructions += "No device was flashed or hardware-tested when producing this package.\n\n"
