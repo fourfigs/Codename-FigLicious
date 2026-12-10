@@ -1,6 +1,6 @@
 # FigLicious Neon Swine Wardriver
 
-I am building this firmware for a Seeed XIAO ESP32-C5 with a combined 480×320 ST7796S SPI display, XPT2046 resistive touch and microSD module, plus an ATGM336H UART GPS receiver. The firmware uses only observations reported by connected hardware. A missing GPS fix, SD card, or radio receiver is shown as unavailable instead of being replaced with sample data.
+I am building this firmware for a Seeed XIAO ESP32-C5 with a combined 480×320 ST7796S SPI display, XPT2046 resistive touch and full size SD module, plus an ATGM336H UART GPS receiver. The firmware uses only observations reported by connected hardware. A missing GPS fix, SD card, or radio receiver is shown as unavailable instead of being replaced with sample data.
 
 The on-device UI is implemented in `src/ui.cpp`. Its cyberpunk pig theme uses a code-drawn mascot, dark purple panels, pink/cyan accents and neon control borders. No external artwork is required. Preview images under `docs/ui/pig-*.png` use clearly synthetic fixture data. I regenerate those visual previews with `bash scripts/preview_ui.sh`; that script does not initialize radios or run firmware tests.
 
@@ -73,3 +73,11 @@ The supplied archive remains in `updated-lib/libnet80211.a` locally. This passiv
 ## Versioned beta builds
 
 The single version source is `VERSION` (initial beta `0.1.0-beta.1`). Run `pio run -e wardriver`. Successful builds package versioned individual BIN files, a merged image, SHA-256 checksums, flash offsets, and a source fingerprint in `builds/XiaoC5/<version>/`. See [beta build notes](docs/beta-builds.md).
+
+## Next steps
+
+- Add reconnect tests.
+- Add active PMKID/handshake testing.
+- Add a combined handshake and reconnect test.
+
+These are planned features, not capabilities of the current passive beta.
