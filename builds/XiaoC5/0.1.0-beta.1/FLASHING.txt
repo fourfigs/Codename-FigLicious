@@ -1,0 +1,11 @@
+PIGlicious 0.1.0-beta.1 / Seeed XIAO ESP32-C5 / passive beta
+
+Use either the merged image at 0x0 OR the individual images at the offsets below.
+Do not flash both sets. Flashing the merged image overwrites settings in its address range.
+No device was flashed or hardware-tested when producing this package.
+
+0x2000  piglicious-0.1.0-beta.1-XiaoC5-bootloader.bin
+0x8000  piglicious-0.1.0-beta.1-XiaoC5-partitions.bin
+0xe000  piglicious-0.1.0-beta.1-XiaoC5-boot_app0.bin
+0x10000  piglicious-0.1.0-beta.1-XiaoC5-firmware.bin
+0x0  piglicious-0.1.0-beta.1-XiaoC5-merged.bin

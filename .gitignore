@@ -1,0 +1,7 @@
+.pio/
+__pycache__/
+*.pyc
+# Earlier binary and supplied archive are not part of this passive beta.
+release/
+updated-lib/
+scripts/pio_wifi_library.py
