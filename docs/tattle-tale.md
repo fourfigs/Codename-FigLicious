@@ -1,6 +1,6 @@
 # Tattle Tale
 
-Tattle Tale adds a passive observation view for hidden and visible APs on the XIAO screen and in PIGlicious. The target is an AP BSSID, optionally narrowed to one previously observed client. The CYD/new-board port is outside this change.
+Tattle Tale adds a passive observation view for hidden and visible APs on the XIAO screen and in PIG-licious. The target is an AP BSSID, optionally narrowed to one previously observed client. The CYD/new-board port is outside this change.
 
 ## Observation windows
 

@@ -8,6 +8,7 @@
 class WardriverUI {
  public:
   bool begin(SPIClass& spi, const BoardPins& pins);
+  bool displayDetected() const { return displayDetected_; }
   // A stage is complete only after its corresponding initializer returns.
   void drawLoading(const AppState& state, uint8_t completedStages);
   bool draw(const AppState& state, bool force = false);
@@ -24,6 +25,7 @@ class WardriverUI {
   enum class Filter : uint8_t { All, Wifi, Ble, Clients, Review };
   enum class Sort : uint8_t { Rssi, Recency, Sightings, Name };
   SPIClass* spi_ = nullptr;
+  bool displayDetected_ = false;
   BoardPins pins_{};
   Tab tab_ = Tab::Hunt;
   Filter filter_ = Filter::All;

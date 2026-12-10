@@ -53,6 +53,27 @@ bool WardriverUI::begin(SPIClass& spi, const BoardPins& pins) {
 
   // The shared bus is initialized once here; touch, SD, and radios can reuse it.
   spi_->begin(pins_.spiSck, pins_.spiMiso, pins_.spiMosi, -1);
+#if defined(FIGLICIOUS_FORCE_DISPLAY)
+  displayDetected_ = true;  // For display modules without a connected SDO line.
+#else
+  // ST7796S RDID4: dummy byte, 00, 77, 96. All other devices stay deselected.
+  for (unsigned attempt = 0; attempt < 3 && !displayDetected_; ++attempt) {
+    spi_->beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE0));
+    digitalWrite(pins_.tftCs, LOW);
+    digitalWrite(pins_.tftDc, LOW);
+    spi_->transfer(0xD3);
+    digitalWrite(pins_.tftDc, HIGH);
+    spi_->transfer(0);  // dummy
+    spi_->transfer(0);  // manufacturer
+    const uint8_t high = spi_->transfer(0);
+    const uint8_t low = spi_->transfer(0);
+    digitalWrite(pins_.tftCs, HIGH);
+    spi_->endTransaction();
+    displayDetected_ = high == 0x77 && low == 0x96;
+    delay(10);
+  }
+#endif
+  if (!displayDetected_) { spi_ = nullptr; return false; }
   initDisplay();
   dirty_ = true;
   return true;
@@ -353,6 +374,7 @@ void WardriverUI::drawCyberBackdrop() {
 }
 
 void WardriverUI::drawLoading(const AppState& state, uint8_t completed) {
+  if (!displayDetected_) return;
   if (!spi_) return;
   completed = std::min<uint8_t>(completed, 4);
   fillScreen(C_BG);
@@ -361,9 +383,9 @@ void WardriverUI::drawLoading(const AppState& state, uint8_t completed) {
   drawLine(128, 76, 176, 76, C_CYAN); drawLine(304, 76, 352, 76, C_PINK);
   fillRect(128, 73, 3, 7, C_CYAN); fillRect(350, 73, 3, 7, C_PINK);
   drawCyberPig(240, 76, 3);
-  textCenter(2, 132, 480, "FIGLICIOUS", C_PINK, C_BG, 4);
-  textCenter(0, 130, 480, "FIGLICIOUS", C_TEXT, C_BG, 4);
-  textCenter(0, 172, 480, "PIGLICIOUS " PIG_VERSION " / PASSIVE", C_CYAN, C_BG);
+  textCenter(2, 132, 480, "PIG-LICIOUS", C_PINK, C_BG, 4);
+  textCenter(0, 130, 480, "PIG-LICIOUS", C_TEXT, C_BG, 4);
+  textCenter(0, 172, 480, "PIG-LICIOUS " PIG_VERSION " / PASSIVE", C_CYAN, C_BG);
   const char* names[] = {"DISPLAY", "MICRO SD", "GPS UART", "WIFI + BLE"};
   const char* status[] = {"READY", state.sdAvailable ? "READY" : "NO CARD",
                           state.gps.receiverDetected ? "ONLINE" : "LISTENING",
@@ -384,7 +406,7 @@ void WardriverUI::drawLoading(const AppState& state, uint8_t completed) {
 void WardriverUI::drawChrome(const AppState& state) {
   fillRect(0, 0, 480, 40, C_PANEL_DARK);
   drawCyberPig(22, 20, 1);
-  text(48, 7, "FIGLICIOUS", C_TEXT, C_PANEL_DARK, 2, 150);
+  text(48, 7, "PIG-LICIOUS", C_TEXT, C_PANEL_DARK, 2, 150);
   text(49, 28, "PIG//SIGNAL OPS", C_PINK, C_PANEL_DARK, 1, 145);
   const char* labels[] = {state.gps.hasFix ? "GPS FIX" : (state.gps.receiverDetected ? "GPS SEEK" : "GPS --"),
                          state.sdAvailable ? (state.logWriteFailed ? "SD ERR" : "SD OK") : "SD --"};
@@ -628,10 +650,10 @@ void WardriverUI::drawSetup(const AppState& state) {
   text(18, 85, "NEON SWINE / FIELD SETTINGS", C_CYAN, C_BG);
   button(12, 105, 456, 36, state.honorNomap ? "HONOR _NOMAP / _OPTOUT: ON" : "HONOR _NOMAP / _OPTOUT: OFF", C_CYAN, state.honorNomap);
   button(12, 149, 456, 36, "EXPORT GPS-TAGGED CACHE / WIGLE CSV", state.sdAvailable ? C_CYAN : C_MUTED);
-  button(12, 193, 456, 31, state.webEnabled ? "PIGLICIOUS WEB WIFI: ON / TAP TO DISCONNECT" : "PIGLICIOUS WEB WIFI: OFF / TAP TO CONNECT", C_PINK, state.webEnabled);
+  button(12, 193, 456, 31, state.webEnabled ? "PIG-LICIOUS WEB WIFI: ON / TAP TO DISCONNECT" : "PIG-LICIOUS WEB WIFI: OFF / TAP TO CONNECT", C_PINK, state.webEnabled);
   char line[80];
   text(18, 233, state.webProvisioning ? state.webSsid : state.webUrl[0] ? state.webUrl : state.webStatus, C_CYAN, C_BG, 1, 444);
-  snprintf(line, sizeof(line), "LOGIN pig / KEY %s", state.webKey[0] ? state.webKey : "NOT INITIALIZED");
+  snprintf(line, sizeof(line), "LOGIN BigPig / KEY %s", state.webProvisioning || state.headless ? "Figlicious-Setup" : state.webKey[0] ? state.webKey : "NOT INITIALIZED");
   text(18, 250, line, C_MUTED, C_BG, 1, 444);
   text(18, 267, state.webProvisioning ? "SETUP: JOIN HOTSPOT / OPEN 192.168.4.1" : "TAP THE PIG FOR PIGOTCHI / LOCAL DATA ONLY", C_MUTED, C_BG, 1, 444);
 }
@@ -747,7 +769,7 @@ void WardriverUI::drawDetail(const AppState& state) {
 
 void WardriverUI::drawLabGate(const AppState& state) {
   // Preserve the existing first-run acknowledgement and saved preference.
-  textCenter(0, 20, 480, "FIGLICIOUS", C_TEXT, C_BG, 3);
+  textCenter(0, 20, 480, "PIG-LICIOUS", C_TEXT, C_BG, 3);
   drawCyberPig(240, 88, 2);
   textCenter(0, 128, 480, "AUTHORIZED LAB / PIG SIGNAL OPS", C_PINK, C_BG);
   button(18, 160, 444, 50, state.labCheckboxChecked ? "[X] LAB / AUTHORIZED USE CONFIRMED" : "[ ] I CONFIRM LAB / AUTHORIZED USE", C_CYAN, state.labCheckboxChecked);
@@ -777,6 +799,7 @@ void WardriverUI::drawFrame(const AppState& state) {
 }
 
 bool WardriverUI::draw(const AppState& state, bool force) {
+  if (!displayDetected_) return false;
   if (!spi_) return false;
   frameMs_ = millis();
   if (!force && !dirty_ && frameMs_ - lastDrawMs_ < 250) return false;

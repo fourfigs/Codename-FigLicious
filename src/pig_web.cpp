@@ -24,6 +24,8 @@ void (*dispatch)(UiAction) = nullptr;
 String ssid, password, host;
 bool joining = false, pendingSwitch = false, resumeScan = false;
 uint32_t joinSince = 0, switchAt = 0, lastStatus = 0;
+constexpr char kSetupSsid[] = "Figlicious";
+constexpr char kSetupPassword[] = "Figlicious-Setup";
 
 String quote(const char* value) {
   String out = "\"";
@@ -41,7 +43,8 @@ void headers() {
 }
 bool auth(bool mutation = false) {
   headers();
-  if (!server.authenticate("pig", state->webKey)) { server.requestAuthentication(BASIC_AUTH, "PIGlicious local dashboard"); return false; }
+  const char* loginKey = state->headless || state->webProvisioning ? kSetupPassword : state->webKey;
+  if (!server.authenticate("BigPig", loginKey)) { server.requestAuthentication(BASIC_AUTH, "PIG-licious local dashboard"); return false; }
   if (mutation && server.header("X-PIGlicious-Request") != "local") { server.send(403, "text/plain", "A local dashboard request is required"); return false; }
   if (mutation && server.hasHeader("Origin") && server.header("Origin") != "http://" + server.hostHeader()) { server.send(403, "text/plain", "Origin mismatch"); return false; }
   return true;
@@ -111,13 +114,14 @@ void snapshot() {
   startJson();
   String out = "{\"phase\":" + quote(phase().c_str()) + ",\"scanning\":" + String(state->scanningEnabled ? "true" : "false") + ",\"channel\":" + String(state->lastRxChannel);
   out += ",\"version\":" + quote(PIG_VERSION);
+  out += ",\"headless\":" + String(state->headless ? "true" : "false") + ",\"labAcknowledged\":" + (state->labAcknowledged ? "true" : "false");
   out += ",\"uptimeMs\":" + String(millis()) + ",\"channelAgeMs\":" + String(uint32_t(millis() - state->lastRxMs)) + ",\"observer\":" + quote(state->observerMac);
   out += ",\"frames\":" + String(state->capturedFrames) + ",\"drops\":" + String(state->captureDropped) + ",\"eapol\":" + String(state->captureEapol) + ",\"pmkids\":" + String(state->capturePmkids);
   out += ",\"known\":" + String(state->knownDevices) + ",\"repeat\":" + String(state->repeatDevices) + ",\"review\":" + String(state->reviewDevices);
   out += ",\"historyLoading\":" + String(state->historyLoading ? "true" : "false") + ",\"historyError\":" + (state->historyWriteFailed ? "true" : "false") + ",\"historyFull\":" + (state->historyFull ? "true" : "false") + ",\"captureError\":" + (state->captureWriteFailed ? "true" : "false");
   out += ",\"gps\":{\"fix\":" + String(state->gps.hasFix ? "true" : "false") + ",\"lat\":" + String(state->gps.latitude, 7) + ",\"lon\":" + String(state->gps.longitude, 7) + '}';
   out += ",\"pig\":{\"mood\":" + quote(state->pigMood) + ",\"message\":" + quote(state->pigMessage) + ",\"level\":" + String(state->pigLevel) + '}';
-  out += ",\"web\":{\"status\":" + quote(state->webStatus) + ",\"ssid\":" + quote(state->webSsid) + "},\"contacts\":[";
+  out += ",\"web\":{\"status\":" + quote(state->webStatus) + ",\"ssid\":" + quote(state->webSsid) + ",\"host\":" + quote(host.c_str()) + "},\"contacts\":[";
   server.sendContent(out); out = "";
   for (uint8_t i = 0; i < state->contactCount; ++i) {
     if (i) out += ','; out += device(state->contacts[i]);
@@ -176,10 +180,18 @@ void trust() {
 }
 void scan() {
   if (!auth(true)) return;
-  if (!state->labAcknowledged || state->webProvisioning || joining) { server.send(409, "text/plain", "Confirm lab use on device and finish Wi-Fi setup first"); return; }
+  if (!state->labAcknowledged || state->webProvisioning || joining) { server.send(409, "text/plain", "Confirm lab use and finish Wi-Fi setup first"); return; }
   const String value = server.arg("enabled");
   if (value != "0" && value != "1") { server.send(400, "text/plain", "Invalid scan state"); return; }
   if (state->scanningEnabled != (value == "1") && dispatch) dispatch(UiAction::ToggleScanning);
+  server.send(200, "application/json", "{\"ok\":true}");
+}
+void confirmLab() {
+  if (!auth(true)) return;
+  if (server.arg("confirmed") != "1" || !dispatch) { server.send(400, "text/plain", "Check the lab-use confirmation first"); return; }
+  // Repeated confirmations are idempotent.
+  state->labCheckboxChecked = true;
+  dispatch(UiAction::ConfirmLabUse);
   server.send(200, "application/json", "{\"ok\":true}");
 }
 void configure() {
@@ -236,10 +248,9 @@ void provision() {
   if (state->scanningEnabled && dispatch) dispatch(UiAction::ToggleScanning);
   PacketCapture::stop(*state); joining = false; state->webConnected = false; state->webProvisioning = true;
   WiFi.setAutoReconnect(false); WiFi.disconnect(false, false); WiFi.mode(WIFI_AP_STA);
-  String setupName = "PIGlicious-setup-" + host.substring(host.length() - 4);
-  if (!WiFi.softAP(setupName.c_str(), state->webKey, 6, false, 2)) strlcpy(state->webStatus, "Setup hotspot could not start", sizeof(state->webStatus));
+  if (!WiFi.softAP(kSetupSsid, kSetupPassword, 6, false, 2)) strlcpy(state->webStatus, "Setup hotspot could not start", sizeof(state->webStatus));
   else strlcpy(state->webStatus, "Join setup hotspot to configure trusted Wi-Fi", sizeof(state->webStatus));
-  strlcpy(state->webSsid, setupName.c_str(), sizeof(state->webSsid));
+  strlcpy(state->webSsid, kSetupSsid, sizeof(state->webSsid));
   strlcpy(state->webUrl, "http://192.168.4.1/", sizeof(state->webUrl)); server.begin();
 }
 void connect() {
@@ -258,12 +269,13 @@ void begin(AppState& app, void (*action)(UiAction)) {
   if (key.length() != 16) { static const char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; key = ""; for (unsigned i = 0; i < 16; ++i) key += alphabet[esp_random() % (sizeof(alphabet) - 1)]; prefs.putString("key", key); }
   prefs.end(); strlcpy(app.webKey, key.c_str(), sizeof(app.webKey));
   strlcpy(app.webSsid, ssid.c_str(), sizeof(app.webSsid)); strlcpy(app.webStatus, "Web Wi-Fi disabled", sizeof(app.webStatus));
-  host = "piglicious-"; for (const char* p = app.observerMac + (strlen(app.observerMac) >= 5 ? strlen(app.observerMac) - 5 : 0); *p; ++p) if (*p != ':') host += char(tolower(*p));
+  host = "pig-licious-"; for (const char* p = app.observerMac + (strlen(app.observerMac) >= 5 ? strlen(app.observerMac) - 5 : 0); *p; ++p) if (*p != ':') host += char(tolower(*p));
   const char* tracked[] = {"X-PIGlicious-Request", "Origin"}; server.collectHeaders(tracked, 2);
   server.on("/", HTTP_GET, [] { if (!auth()) return; server.sendHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"); server.send_P(200, "text/html; charset=utf-8", kPigWebHtml); });
   server.on("/api/state", HTTP_GET, snapshot); server.on("/api/history", HTTP_GET, history);
   server.on("/api/tattle/start", HTTP_POST, tattleStart); server.on("/api/tattle/cancel", HTTP_POST, tattleCancel); server.on("/api/clients", HTTP_GET, clients);
   server.on("/api/trust", HTTP_POST, trust); server.on("/api/scan", HTTP_POST, scan); server.on("/api/wifi", HTTP_POST, configure);
+  server.on("/api/lab/confirm", HTTP_POST, confirmLab);
   server.on("/api/files", HTTP_GET, files); server.on("/api/file", HTTP_GET, download);
   server.onNotFound([] { if (auth()) server.send(404, "text/plain", "Not found"); });
 }
@@ -287,6 +299,7 @@ void poll(AppState& app) {
       app.webConnected = true; joining = false; MDNS.begin(host.c_str()); MDNS.addService("http", "tcp", 80);
       String url = String("http://") + WiFi.localIP().toString() + '/'; strlcpy(app.webUrl, url.c_str(), sizeof(app.webUrl));
       strlcpy(app.webStatus, "Connected / background scans enabled", sizeof(app.webStatus));
+      Serial.printf("Dashboard: %s (http://%s.local/)\n", app.webUrl, host.c_str());
       if (resumeScan && dispatch && !app.scanningEnabled) dispatch(UiAction::ToggleScanning); resumeScan = false;
     }
   } else if (!app.webProvisioning && app.webConnected) {

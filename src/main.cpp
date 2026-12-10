@@ -430,7 +430,7 @@ void exportCsv() {
   if (!app.gps.utcDate[0] || !app.gps.utcTime[0]) { notice("GPS UTC DATE REQUIRED FOR WIGLE EXPORT"); return; }
   File file = SD.open(kExportPath, FILE_WRITE);
   if (!file) { notice("EXPORT FAILED / CHECK SD CARD"); return; }
-  bool ok = file.println("WigleWifi-1.4,appRelease=1.0,model=XIAO-ESP32-C5,release=1.0,device=FigLicious,display=ST7796,board=XIAO,brand=FigLicious") > 0;
+  bool ok = file.println("WigleWifi-1.4,appRelease=1.0,model=XIAO-ESP32-C5,release=1.0,device=PIG-licious,display=ST7796,board=XIAO,brand=PIG-licious") > 0;
   ok = file.println("MAC,SSID,AuthMode,FirstSeen,Channel,RSSI,CurrentLatitude,CurrentLongitude,AltitudeMeters,AccuracyMeters,Type") > 0 && ok;
   uint16_t rows = 0;
   for (uint8_t i = 0; i < app.contactCount; ++i) {
@@ -708,12 +708,14 @@ void initializeSharedBusPins() {
 }
 
 void refreshUi() {
+  if (app.headless) return;
   if (millis() - lastUiDraw < kUiRefreshMs) return;
   lastUiDraw = millis();
   ui.draw(app);
 }
 
 void pollTouch() {
+  if (app.headless) return;
   uint16_t x = 0, y = 0;
   const bool down = readCalibratedTouch(x, y);
   if (down && !touchWasDown) {
@@ -747,11 +749,12 @@ void prunePrivacyExcluded() {
 
 void setup() {
   Serial.begin(115200);
-  Serial.printf("PIGlicious %s / XiaoC5 passive beta\n", PIG_VERSION);
+  Serial.printf("PIG-licious %s / XiaoC5 passive beta\n", PIG_VERSION);
   delay(50);
   loadPreferences();
   initializeSharedBusPins();
-  ui.begin(SPI, pins);
+  app.headless = !ui.begin(SPI, pins);
+  Serial.println(app.headless ? "No display detected / headless mode" : "ST7796 display detected");
   ui.drawLoading(app, 1);
   initializeStorage();
   ui.drawLoading(app, 2);
@@ -769,16 +772,15 @@ void setup() {
   pinMode(pins.touchCs, OUTPUT);
   digitalWrite(pins.touchCs, HIGH);
 
-  if (!loadTouchCalibration()) {
+  if (!app.headless && !loadTouchCalibration()) {
     if (!calibrateTouch()) {
-      // Do not silently invent calibration. Keep the device at the prompt.
-      while (true) {
-        ui.drawCalibrationError();
-        delay(500);
-      }
+      ui.drawCalibrationError();
+      app.headless = true;
+      Serial.println("Touch calibration failed / headless mode");
     }
   }
 
+  if (app.headless && !app.webEnabled) PigWeb::toggle(app);
   app.runStartedMs = millis();
   ui.draw(app, true);
   lastUiDraw = millis();

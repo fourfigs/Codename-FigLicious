@@ -36,4 +36,4 @@ for manifest_path in (root / "builds/XiaoC5").glob("*/manifest.json"):
     if manifest["version"] == version and manifest["source_sha256"] != fingerprint:
         raise RuntimeError("Source changed: increment VERSION before packaging another beta")
 env.Replace(PIG_BETA_VERSION=version, PIG_SOURCE_SHA256=fingerprint)
-print("PIGlicious " + version + " / XiaoC5 / passive beta")
+print("PIG-licious " + version + " / XiaoC5 / passive beta")

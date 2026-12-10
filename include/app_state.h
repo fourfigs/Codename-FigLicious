@@ -124,6 +124,7 @@ struct AppState {
   SdEntry sdEntries[kMaxSdEntries];
   bool wifiReady = false;
   char observerMac[18] = {};
+  bool headless = false;
   bool webEnabled = false, webConnected = false, webProvisioning = false;
   char webSsid[33] = {}, webUrl[48] = {}, webKey[21] = {}, webStatus[64] = {};
   bool historyReady = false, historyLoading = false, historyWriteFailed = false, historyFull = false;

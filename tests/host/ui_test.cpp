@@ -36,7 +36,16 @@ static void gpsTests() {
 int main() {
   gpsTests();
   SPIClass spi; BoardPins pins; WardriverUI ui; AppState app;
+  for (const uint16_t id : {0x0000, 0xffff, 0x9488}) {
+    spi.displayId=id;
+    assert(!ui.begin(spi,pins) && !ui.displayDetected());
+    const size_t before=spi.writes;
+    ui.drawLoading(app,0);
+    assert(!ui.draw(app,true) && spi.writes==before);
+  }
+  spi.displayId=0x7796;
   assert(ui.begin(spi,pins));
+  assert(ui.displayDetected());
   ui.drawLoading(app,2); spi.save("docs/ui/loading.ppm");
   ui.draw(app,true); spi.save("docs/ui/first-run.ppm");
   assert(ui.handleTouch(140,260,0,app)==UiAction::None);
@@ -69,7 +78,9 @@ int main() {
   uint8_t ids[kMaxContacts]; assert(ui.sortedContacts(app,ids)==14 && ids[0]==0);
   ui.handleTouch(200,299,0,app); assert(ui.sortedContacts(app,ids)==7 && ids[0]==0);
   ui.handleTouch(200,299,0,app); assert(ui.sortedContacts(app,ids)==7 && ids[0]==1);
-  ui.handleTouch(200,299,0,app); assert(ui.sortedContacts(app,ids)==14);
+  ui.handleTouch(200,299,0,app); assert(ui.sortedContacts(app,ids)==0); // Clients
+  ui.handleTouch(200,299,0,app); assert(ui.sortedContacts(app,ids)==0); // Review
+  ui.handleTouch(200,299,0,app); assert(ui.sortedContacts(app,ids)==14); // All
   ui.handleTouch(350,299,0,app); ui.handleTouch(350,299,0,app);
   assert(ui.sortedContacts(app,ids)==14 && ids[0]==13);
   ui.handleTouch(450,254,0,app); assert(ui.contactPage_==1);
