@@ -205,7 +205,7 @@ void WardriverUI::fillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t 
   if (w <= 0 || h <= 0 || !spi_) return;
   if (stripY_ >= 0) {
     const int16_t top = std::max(y, stripY_);
-    const int16_t bottom = std::min<int16_t>(y + h, stripY_ + 16);
+    const int16_t bottom = std::min<int16_t>(y + h, stripY_ + kStripHeight);
     for (int16_t row = top; row < bottom; ++row)
       std::fill_n(strip_ + (row - stripY_) * kWidth + x, w, color);
     return;
@@ -328,7 +328,7 @@ void WardriverUI::text(int16_t x, int16_t y, const char* value, uint16_t fg,
   if (!width) return;
   uint16_t row[480];
   for (int16_t ry = 0; ry < 7 * scale && y + ry < kHeight; ++ry) {
-    if (stripY_ >= 0 && (y + ry < stripY_ || y + ry >= stripY_ + 16)) continue;
+    if (stripY_ >= 0 && (y + ry < stripY_ || y + ry >= stripY_ + kStripHeight)) continue;
     std::fill_n(row, width, bg);
     for (size_t ci = 0; ci < chars; ++ci) {
       const char* g = glyph(value[ci]);
@@ -870,20 +870,21 @@ bool WardriverUI::draw(const AppState& state, bool force) {
   if (!spi_) return false;
   frameMs_ = millis();
   if (!force && !dirty_ && frameMs_ - lastDrawMs_ < 250) return false;
-  for (stripY_ = 0; stripY_ < kHeight; stripY_ += 16) {
+  for (stripY_ = 0; stripY_ < kHeight; stripY_ += kStripHeight) {
     drawFrame(state);
 #if defined(FIGLICIOUS_CYD28)
     const int16_t py = stripY_ * kPhysicalHeight / kHeight;
-    for (int16_t row = 0; row < 12; ++row) {
+    constexpr int16_t scaledHeight = kStripHeight * kPhysicalHeight / kHeight;
+    for (int16_t row = 0; row < scaledHeight; ++row) {
       const int16_t sourceRow = (py + row) * kHeight / kPhysicalHeight - stripY_;
       for (int16_t col = 0; col < kPhysicalWidth; ++col)
         scaled_[row * kPhysicalWidth + col] = strip_[sourceRow * kWidth + col * kWidth / kPhysicalWidth];
     }
-    addressWindow(0, py, kPhysicalWidth, 12);
-    pushPixels(scaled_, kPhysicalWidth * 12);
+    addressWindow(0, py, kPhysicalWidth, scaledHeight);
+    pushPixels(scaled_, kPhysicalWidth * scaledHeight);
 #else
-    addressWindow(0, stripY_, kWidth, 16);
-    pushPixels(strip_, kWidth * 16);
+    addressWindow(0, stripY_, kWidth, kStripHeight);
+    pushPixels(strip_, kWidth * kStripHeight);
 #endif
     yield();
   }

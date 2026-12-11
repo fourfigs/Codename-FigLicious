@@ -33,6 +33,23 @@ static void gpsTests() {
   char shortLine[]="$GPRMC*"; assert(!GpsNmea::parse(shortLine,gps,hostMillis));
   puts("GPS: checksums, empty fields, no fix, UTC, hemispheres, bounds passed");
 }
+#if defined(FIGLICIOUS_CYD28)
+int main() {
+  gpsTests();
+  SPIClass spi; BoardPins pins; WardriverUI ui; AppState app;
+  spi.dcPin = pins.tftDc;
+  spi.displayId = 0x9341;
+  assert(ui.begin(spi, pins));
+  const size_t initialWrites = spi.writes;
+  assert(ui.draw(app, true));
+  assert(spi.writes - initialWrites == 320 * 240);
+  assert(spi.y1 == 239 && spi.x1 == 319);
+  app.labAcknowledged = true;
+  assert(ui.draw(app, true));
+  assert(spi.writes - initialWrites == 2 * 320 * 240);
+  puts("CYD UI: scaled strips cover the display without overruns");
+}
+#else
 int main() {
   gpsTests();
   SPIClass spi; BoardPins pins; WardriverUI ui; AppState app;
@@ -108,3 +125,4 @@ int main() {
   for (int tab=0;tab<6;++tab) { ui.handleTouch(tab*80+20,55,0,app); ui.draw(app,true); }
   puts("UI: loading, strip bounds, gate, controls, paging, sorting, identity, all screens passed");
 }
+#endif

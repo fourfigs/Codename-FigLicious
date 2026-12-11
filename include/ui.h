@@ -43,11 +43,13 @@ class WardriverUI {
   bool dirty_ = true;
   uint32_t lastDrawMs_ = 0;
   uint32_t frameMs_ = 0;
-  // Render in strips: 15 KB rather than a 300 KB full framebuffer.
-  uint16_t strip_[480 * 16] = {};
 #if defined(FIGLICIOUS_CYD28)
-  uint16_t scaled_[320 * 12] = {};
+  static constexpr int16_t kStripHeight = 4;
+  uint16_t scaled_[320 * 3] = {};
+#else
+  static constexpr int16_t kStripHeight = 16;
 #endif
+  uint16_t strip_[480 * kStripHeight] = {};
   int16_t stripY_ = -1;
 
   void initDisplay();

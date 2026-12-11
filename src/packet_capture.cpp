@@ -61,8 +61,12 @@ uint8_t nextName = 0;
 void receive(void* buffer, wifi_promiscuous_pkt_type_t type) {
   if (!accepting.load(std::memory_order_acquire) || !buffer || type == WIFI_PKT_MISC) return;
   const auto* packet = static_cast<const wifi_promiscuous_pkt_t*>(buffer);
-  // C5 exposes dump_len: the available MPDU bytes, excluding FCS.
+#if defined(FIGLICIOUS_CYD28)
+  // ESP32 sig_len includes the four-byte FCS, which the PCAP omits.
+  const unsigned length = packet->rx_ctrl.sig_len >= 4 ? packet->rx_ctrl.sig_len - 4 : 0;
+#else
   const unsigned length = packet->rx_ctrl.dump_len;
+#endif
   if (packet->rx_ctrl.rx_state || length < 10) { dropped.fetch_add(1, std::memory_order_relaxed); return; }
   const unsigned write = head.load(std::memory_order_relaxed);
   const unsigned next = (write + 1) % queueSlots;

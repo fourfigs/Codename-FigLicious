@@ -11,11 +11,12 @@ class SPIClass {
   int x0=0, y0=0, x1=479, y1=319, x=0, y=0;
   size_t writes=0;
   uint16_t displayId=0x7796;
+  int dcPin=D3;
   void begin(int,int,int,int) {}
   void beginTransaction(SPISettings) {}
   void endTransaction() {}
   uint8_t transfer(uint8_t v) {
-    if (!hostPins[D3]) { cmd=v; argCount=0; if (cmd==0x2C) { x=x0; y=y0; } }
+    if (!hostPins[dcPin]) { cmd=v; argCount=0; if (cmd==0x2C) { x=x0; y=y0; } }
     else if (cmd==0xD3) {
       const int index=argCount++;
       return index==2 ? displayId >> 8 : index==3 ? displayId & 0xff : 0;
@@ -32,7 +33,7 @@ class SPIClass {
     return 0;
   }
   void transfer16(uint16_t v) {
-    assert(cmd==0x2C && hostPins[D3]);
+    assert(cmd==0x2C && hostPins[dcPin]);
     assert(x>=x0 && x<=x1 && y>=y0 && y<=y1);
     pixels[y*480+x]=v; ++writes;
     if (++x>x1) { x=x0; ++y; }
