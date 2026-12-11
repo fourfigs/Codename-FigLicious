@@ -1,0 +1,11 @@
+FIGlicious 0.1.0-beta.4 / Seeed XIAO ESP32-C5 / audit beta
+
+Use either the merged image at 0x0 OR the individual images at the offsets below.
+Do not flash both sets. Flashing the merged image overwrites settings in its address range.
+No device was flashed or hardware-tested when producing this package.
+
+0x2000  figlicious-4Fig-0.1.0-beta.4-XiaoC5-bootloader.bin
+0x8000  figlicious-4Fig-0.1.0-beta.4-XiaoC5-partitions.bin
+0xe000  figlicious-4Fig-0.1.0-beta.4-XiaoC5-boot_app0.bin
+0x10000  figlicious-4Fig-0.1.0-beta.4-XiaoC5-firmware.bin
+0x0  figlicious-4Fig-0.1.0-beta.4-XiaoC5-merged.bin
