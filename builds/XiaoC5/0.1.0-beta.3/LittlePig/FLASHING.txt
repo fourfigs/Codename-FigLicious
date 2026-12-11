@@ -1,0 +1,11 @@
+PIG-licious 0.1.0-beta.3 / LittlePig / Seeed XIAO ESP32-C5
+
+Use either the merged image at 0x0 OR the individual images at the offsets below.
+Do not flash both sets. Flashing the merged image overwrites settings in its address range.
+No device was flashed or hardware-tested when producing this package.
+
+0x2000  PIG-licious-LittlePig-XIAO-ESP32-C5-0.1.0-beta.3-bootloader.bin
+0x8000  PIG-licious-LittlePig-XIAO-ESP32-C5-0.1.0-beta.3-partitions.bin
+0xe000  PIG-licious-LittlePig-XIAO-ESP32-C5-0.1.0-beta.3-boot_app0.bin
+0x10000  PIG-licious-LittlePig-XIAO-ESP32-C5-0.1.0-beta.3-firmware.bin
+0x0  PIG-licious-LittlePig-XIAO-ESP32-C5-0.1.0-beta.3-merged.bin

@@ -1,0 +1,49 @@
+{
+  "product": "PIG-licious",
+  "version": "0.1.0-beta.2",
+  "board": "seeed-xiao-esp32-c5",
+  "profile": "passive-beta",
+  "flash_size": "8MB",
+  "source_sha256": "196d538201f63f6eec20c76154d3536c83a9ad7b130e37dd666bf1f6565841ae",
+  "platform": "1.1.0",
+  "packages": {
+    "framework-arduinoespressif32": "3.3.7",
+    "framework-arduinoespressif32-libs": "5.5.0+sha.87912cd291",
+    "toolchain-riscv32-esp": "14.2.0+20251107",
+    "tool-esptoolpy": "5.6.0"
+  },
+  "artifacts": [
+    {
+      "file": "pig-licious-0.1.0-beta.2-XiaoC5-bootloader.bin",
+      "offset": "0x2000",
+      "bytes": 20656,
+      "sha256": "0529beb06e1f31d75a0ca600427cd28f8dd7d1772591bf161243a01cdecaed5b"
+    },
+    {
+      "file": "pig-licious-0.1.0-beta.2-XiaoC5-partitions.bin",
+      "offset": "0x8000",
+      "bytes": 3072,
+      "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c"
+    },
+    {
+      "file": "pig-licious-0.1.0-beta.2-XiaoC5-boot_app0.bin",
+      "offset": "0xe000",
+      "bytes": 8192,
+      "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
+    },
+    {
+      "file": "pig-licious-0.1.0-beta.2-XiaoC5-firmware.bin",
+      "offset": "0x10000",
+      "bytes": 1763824,
+      "sha256": "d4bb609c36af1f4bb2d93a76836eebd299d6a91f4be6cd5df915175d3dd13108"
+    },
+    {
+      "file": "pig-licious-0.1.0-beta.2-XiaoC5-merged.bin",
+      "offset": "0x0",
+      "bytes": 1829360,
+      "sha256": "b084fe054aeb13a304e1e5c9575682d3e652dae69b97bbffe6cc71eae68b7b38"
+    }
+  ],
+  "hardware_tested": false,
+  "wifi_library": "standard SDK"
+}

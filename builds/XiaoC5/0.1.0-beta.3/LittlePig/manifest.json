@@ -1,0 +1,51 @@
+{
+  "product": "PIG-licious",
+  "version": "0.1.0-beta.3",
+  "board": "seeed-xiao-esp32-c5",
+  "hardware": "LittlePig",
+  "environment": "little_pig",
+  "profile": "active-discovery-beta",
+  "flash_size": "8MB",
+  "source_sha256": "7bac70378e84b617faaf89eb58926beaf1f39d69926c01453726efb596759f52",
+  "platform": "1.1.0",
+  "packages": {
+    "framework-arduinoespressif32": "3.3.7",
+    "framework-arduinoespressif32-libs": "5.5.0+sha.87912cd291",
+    "toolchain-riscv32-esp": "14.2.0+20251107",
+    "tool-esptoolpy": "5.6.0"
+  },
+  "artifacts": [
+    {
+      "file": "PIG-licious-LittlePig-XIAO-ESP32-C5-0.1.0-beta.3-bootloader.bin",
+      "offset": "0x2000",
+      "bytes": 20656,
+      "sha256": "0529beb06e1f31d75a0ca600427cd28f8dd7d1772591bf161243a01cdecaed5b"
+    },
+    {
+      "file": "PIG-licious-LittlePig-XIAO-ESP32-C5-0.1.0-beta.3-partitions.bin",
+      "offset": "0x8000",
+      "bytes": 3072,
+      "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c"
+    },
+    {
+      "file": "PIG-licious-LittlePig-XIAO-ESP32-C5-0.1.0-beta.3-boot_app0.bin",
+      "offset": "0xe000",
+      "bytes": 8192,
+      "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
+    },
+    {
+      "file": "PIG-licious-LittlePig-XIAO-ESP32-C5-0.1.0-beta.3-firmware.bin",
+      "offset": "0x10000",
+      "bytes": 1784080,
+      "sha256": "a15dc836cf668329e7c9b0cb22e0409826ba80c4d0f43ed25f4e3c6eb39995d8"
+    },
+    {
+      "file": "PIG-licious-LittlePig-XIAO-ESP32-C5-0.1.0-beta.3-merged.bin",
+      "offset": "0x0",
+      "bytes": 1849616,
+      "sha256": "c1c4eb70d706175fa32f8ceb52274aa983d7fa3513a4d9022866ce5bf37062e4"
+    }
+  ],
+  "hardware_tested": false,
+  "net80211_sha256": "8d7d516c440759da5e380e78faa29b5d9bdbe2d68dcc76f23a32d632a1489cc3"
+}
