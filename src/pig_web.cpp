@@ -49,6 +49,26 @@ bool auth(bool mutation = false) {
   if (mutation && server.hasHeader("Origin") && server.header("Origin") != "http://" + server.hostHeader()) { server.send(403, "text/plain", "Origin mismatch"); return false; }
   return true;
 }
+#if defined(FIGLICIOUS_LITTLE_PIG)
+void recordDashboardVisit() {
+  struct Visitor { uint32_t address = 0, lastVisit = 0; bool used = false; };
+  static Visitor visitors[4];
+  const uint32_t address = static_cast<uint32_t>(server.client().remoteIP());
+  const uint32_t now = millis();
+  Visitor* oldest = &visitors[0];
+  for (auto& visitor : visitors) {
+    if (visitor.used && visitor.address == address) {
+      if (now - visitor.lastVisit >= 60000) ++state->webVisitEvents;
+      visitor.lastVisit = now;
+      return;
+    }
+    if (!visitor.used) { oldest = &visitor; break; }
+    if (now - visitor.lastVisit > now - oldest->lastVisit) oldest = &visitor;
+  }
+  *oldest = {address, now, true};
+  ++state->webVisitEvents;
+}
+#endif
 String phase() {
   if (state->webProvisioning) return "WEB SETUP";
   if (joining) return "JOINING WIFI";
@@ -270,7 +290,14 @@ void begin(AppState& app, void (*action)(UiAction)) {
   strlcpy(app.webSsid, ssid.c_str(), sizeof(app.webSsid)); strlcpy(app.webStatus, "Web Wi-Fi disabled", sizeof(app.webStatus));
   host = "figlicious-"; for (const char* p = app.observerMac + (strlen(app.observerMac) >= 5 ? strlen(app.observerMac) - 5 : 0); *p; ++p) if (*p != ':') host += char(tolower(*p));
   const char* tracked[] = {"X-PIGlicious-Request", "Origin"}; server.collectHeaders(tracked, 2);
-  server.on("/", HTTP_GET, [] { if (!auth()) return; server.sendHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"); server.send_P(200, "text/html; charset=utf-8", kPigWebHtml); });
+  server.on("/", HTTP_GET, [] {
+    if (!auth()) return;
+#if defined(FIGLICIOUS_LITTLE_PIG)
+    recordDashboardVisit();
+#endif
+    server.sendHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    server.send_P(200, "text/html; charset=utf-8", kPigWebHtml);
+  });
   server.on("/api/state", HTTP_GET, snapshot); server.on("/api/history", HTTP_GET, history);
   server.on("/api/tattle/start", HTTP_POST, tattleStart); server.on("/api/tattle/cancel", HTTP_POST, tattleCancel); server.on("/api/clients", HTTP_GET, clients);
   server.on("/api/trust", HTTP_POST, trust); server.on("/api/scan", HTTP_POST, scan); server.on("/api/wifi", HTTP_POST, configure);

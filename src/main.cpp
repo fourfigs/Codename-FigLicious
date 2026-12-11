@@ -27,6 +27,13 @@
 #include "pig_web.h"
 #include "tattle_tale.h"
 #include "active_probe_timing.h"
+#if defined(FIGLICIOUS_LITTLE_PIG)
+#include <Wire.h>
+#include "little_pig_ui.h"
+#include "button_input.h"
+#include "piezo_feedback.h"
+#include "ble_web_bridge.h"
+#endif
 
 namespace {
 
@@ -57,6 +64,12 @@ struct RawTouch {
 BoardPins pins;
 AppState app;
 WardriverUI ui;
+#if defined(FIGLICIOUS_LITTLE_PIG)
+LittlePigUI littleUi;
+ButtonInput buttonInput;
+PiezoFeedback piezo;
+uint32_t piezoToneUntil = 0;
+#endif
 HardwareSerial gpsUart(1);
 Preferences prefs;
 BLEScan *bleScan = nullptr;
@@ -595,6 +608,9 @@ void processWifiResults(int16_t count) {
 
 void startBleScan() {
   if (!bleScan || !app.scanningEnabled || !app.labAcknowledged || app.captureChannel || app.reconnectActive || app.tattle.active) return;
+#if defined(FIGLICIOUS_LITTLE_PIG)
+  if (app.bluetoothEnabled) return;
+#endif
   bleResultsReady.store(false);
   app.bleScanInProgress = true;
   bleStartedMs = millis();
@@ -652,6 +668,11 @@ void loadPreferences() {
   app.honorNomap = prefs.getBool("nomap", true);
   app.labAcknowledged = prefs.getBool("labok", false);
   cueMode = prefs.getUChar("cue", 0);
+#if defined(FIGLICIOUS_LITTLE_PIG)
+  app.beepEnabled = prefs.getBool("beep-on", true);
+  app.beepMuted = prefs.getBool("beep-mute", false);
+  piezo.configure(app.beepEnabled, app.beepMuted);
+#endif
   prefs.end();
   app.labCheckboxChecked = false;
 }
@@ -793,7 +814,10 @@ void initializeRadios() {
   }
 
   // BLE scan mode remains passive; Classic Bluetooth is not available on C5.
-  BLEDevice::init("");
+  if (!BLEDevice::init("FIGlicious")) {
+    Serial.println("BLE initialization failed");
+    return;
+  }
   bleScan = BLEDevice::getScan();
   if (bleScan) {
     bleScan->setActiveScan(false);
@@ -810,28 +834,40 @@ void initializeGps() {
 
 void initializeSharedBusPins() {
   // Keep every active-low peripheral deselected while SPI and display start.
-  pinMode(pins.tftCs, OUTPUT);
-  pinMode(pins.touchCs, OUTPUT);
+  if (pins.tftCs >= 0) pinMode(pins.tftCs, OUTPUT);
+  if (pins.touchCs >= 0) pinMode(pins.touchCs, OUTPUT);
   pinMode(pins.sdCs, OUTPUT);
-  pinMode(pins.nrfCsn, OUTPUT);
-  pinMode(pins.ccCs, OUTPUT);
-  digitalWrite(pins.tftCs, HIGH);
-  digitalWrite(pins.touchCs, HIGH);
+  if (pins.nrfCsn >= 0) pinMode(pins.nrfCsn, OUTPUT);
+  if (pins.ccCs >= 0) pinMode(pins.ccCs, OUTPUT);
+  if (pins.tftCs >= 0) digitalWrite(pins.tftCs, HIGH);
+  if (pins.touchCs >= 0) digitalWrite(pins.touchCs, HIGH);
   digitalWrite(pins.sdCs, HIGH);
-  digitalWrite(pins.nrfCsn, HIGH);
-  digitalWrite(pins.ccCs, HIGH);
-  pinMode(pins.nrfCe, OUTPUT);
-  digitalWrite(pins.nrfCe, LOW);
+  if (pins.nrfCsn >= 0) digitalWrite(pins.nrfCsn, HIGH);
+  if (pins.ccCs >= 0) digitalWrite(pins.ccCs, HIGH);
+  if (pins.nrfCe >= 0) { pinMode(pins.nrfCe, OUTPUT); digitalWrite(pins.nrfCe, LOW); }
+#if defined(FIGLICIOUS_LITTLE_PIG)
+  SPI.begin(pins.spiSck, pins.spiMiso, pins.spiMosi, -1);
+#endif
 }
 
 void refreshUi() {
   if (app.headless) return;
   if (millis() - lastUiDraw < kUiRefreshMs) return;
   lastUiDraw = millis();
+#if defined(FIGLICIOUS_LITTLE_PIG)
+  if (!littleUi.draw(app)) {
+    app.headless = true;
+    Serial.println("OLED communication failed / headless mode");
+    if (app.bluetoothEnabled && !BleWebBridge::disable(app))
+      Serial.println("Failed to disable BLE after OLED failure");
+  }
+#else
   ui.draw(app);
+#endif
 }
 
 void pollTouch() {
+#if !defined(FIGLICIOUS_LITTLE_PIG)
   if (app.headless) return;
   uint16_t x = 0, y = 0;
   const bool down = readCalibratedTouch(x, y);
@@ -850,7 +886,77 @@ void pollTouch() {
     ui.draw(app);
     lastUiDraw = millis();
   }
+#endif
 }
+
+#if defined(FIGLICIOUS_LITTLE_PIG)
+void savePiezoSettings() {
+  prefs.begin("wardriver", false);
+  prefs.putBool("beep-on", app.beepEnabled);
+  prefs.putBool("beep-mute", app.beepMuted);
+  prefs.end();
+}
+
+void pollButton() {
+  const ButtonEvent event = buttonInput.update(digitalRead(pins.button) == LOW, millis());
+  if (event == ButtonEvent::None) return;
+  if (event == ButtonEvent::ShortPress) {
+    if (littleUi.page() == LittlePigUI::Page::Settings) littleUi.nextSetting();
+    else littleUi.nextPage();
+    piezo.cue(PiezoCue::Button);
+  } else if (event == ButtonEvent::DoublePress) {
+    piezo.toggleMuted(); app.beepMuted = piezo.muted(); savePiezoSettings();
+    if (app.beepMuted) { noTone(pins.buzzer); piezoToneUntil = 0; }
+    else piezo.cue(PiezoCue::Button);
+  } else if (event == ButtonEvent::SettingsHold) {
+    littleUi.openSettings(); piezo.cue(PiezoCue::Button);
+  } else if (littleUi.page() == LittlePigUI::Page::Settings) {
+    if (littleUi.setting() == 0) {
+      const bool enable = !app.beepEnabled || app.beepMuted;
+      piezo.setEnabled(enable); piezo.setMuted(false);
+      app.beepEnabled = enable; app.beepMuted = false; savePiezoSettings();
+      if (!enable) { noTone(pins.buzzer); piezoToneUntil = 0; }
+      else piezo.cue(PiezoCue::Button);
+    } else if (littleUi.setting() == 1) {
+      if (app.bluetoothEnabled) {
+        if (!BleWebBridge::disable(app)) { Serial.println("BLE disable failed"); notice("BLE DISABLE FAILED"); piezo.cue(PiezoCue::Error); }
+      } else if (app.bleScanInProgress) {
+        notice("WAIT FOR BLE SCAN TO FINISH"); piezo.cue(PiezoCue::Error);
+      } else if (!BleWebBridge::enable(app)) {
+        Serial.println("BLE enable failed"); notice("BLE ENABLE FAILED"); piezo.cue(PiezoCue::Error);
+      } else piezo.cue(PiezoCue::Button);
+    } else {
+      littleUi.nextPage(); piezo.cue(PiezoCue::Button);
+    }
+  } else {
+    handleUiAction(UiAction::ToggleScanning); piezo.cue(PiezoCue::Button);
+  }
+  lastUiDraw = 0;
+}
+
+void pollPiezo() {
+  if (!app.beepAvailable || (piezoToneUntil && static_cast<int32_t>(millis() - piezoToneUntil) < 0)) return;
+  piezoToneUntil = 0;
+  PiezoTone next;
+  if (piezo.next(next)) {
+    tone(pins.buzzer, next.frequency, next.durationMs);
+    piezoToneUntil = millis() + next.durationMs + 15;
+  }
+}
+
+void pollFeedbackEvents() {
+  static uint32_t networks = 0, visits = 0, alerts = 0, lastNetwork = 0;
+  if (networks != app.newNetworkEvents) {
+    networks = app.newNetworkEvents;
+    if (!lastNetwork || millis() - lastNetwork >= 2000) {
+      lastNetwork = millis();
+      piezo.cue(PiezoCue::Network);
+    }
+  }
+  if (visits != app.webVisitEvents) { visits = app.webVisitEvents; piezo.cue(PiezoCue::WebVisit); }
+  if (alerts != app.ouiAlertEvents) { alerts = app.ouiAlertEvents; piezo.cue(PiezoCue::OuiAlert); }
+}
+#endif
 
 void prunePrivacyExcluded() {
   uint8_t out = 0;
@@ -870,25 +976,40 @@ void setup() {
   delay(50);
   loadPreferences();
   initializeSharedBusPins();
+#if defined(FIGLICIOUS_LITTLE_PIG)
+  app.headless = !littleUi.begin(Wire, pins);
+  if (app.headless) Serial.println("No OLED detected / headless mode");
+  else Serial.printf("OLED responding at 0x%02X (SSD1306 driver)\n", littleUi.address());
+  pinMode(pins.button, INPUT_PULLUP);
+  buttonInput.reset(digitalRead(pins.button) == LOW, millis());
+  pinMode(pins.buzzer, OUTPUT); digitalWrite(pins.buzzer, LOW); app.beepAvailable = true;
+  if (!app.headless && !littleUi.draw(app, true)) { app.headless = true; Serial.println("OLED communication failed / headless mode"); }
+#else
   app.headless = !ui.begin(SPI, pins);
   Serial.println(app.headless ? "No display detected / headless mode" : "ST7796 display detected");
   ui.drawLoading(app, 1);
+#endif
   initializeStorage();
+#if !defined(FIGLICIOUS_LITTLE_PIG)
   ui.drawLoading(app, 2);
+#endif
   initializeGps();
   pollGps();
+#if !defined(FIGLICIOUS_LITTLE_PIG)
   ui.drawLoading(app, 3);
+#endif
   initializeRadios();
   SightingHistory::begin(app);
   PigWeb::begin(app, handleUiAction);
   pollGps();
+#if !defined(FIGLICIOUS_LITTLE_PIG)
   ui.drawLoading(app, 4);
+#endif
   // Briefly show the completed checks while continuing to service GPS.
   const uint32_t readyAt = millis();
   while (millis() - readyAt < 650) { pollGps(); delay(5); }
-  pinMode(pins.touchCs, OUTPUT);
-  digitalWrite(pins.touchCs, HIGH);
-
+#if !defined(FIGLICIOUS_LITTLE_PIG)
+  if (pins.touchCs >= 0) { pinMode(pins.touchCs, OUTPUT); digitalWrite(pins.touchCs, HIGH); }
   if (!app.headless && !loadTouchCalibration()) {
     if (!calibrateTouch()) {
       ui.drawCalibrationError();
@@ -896,10 +1017,20 @@ void setup() {
       Serial.println("Touch calibration failed / headless mode");
     }
   }
+#endif
 
+#if defined(FIGLICIOUS_LITTLE_PIG)
+  if (!app.webEnabled) PigWeb::toggle(app);
+#else
   if (app.headless && !app.webEnabled) PigWeb::toggle(app);
+#endif
   app.runStartedMs = millis();
+#if defined(FIGLICIOUS_LITTLE_PIG)
+  if (!app.headless && !littleUi.draw(app, true)) { app.headless = true; Serial.println("OLED communication failed / headless mode"); }
+  piezo.cue(PiezoCue::Boot);
+#else
   ui.draw(app, true);
+#endif
   lastUiDraw = millis();
 }
 
@@ -913,6 +1044,17 @@ void loop() {
   pollWifiScan();
   pollBleScan();
   pollTouch();
+#if defined(FIGLICIOUS_LITTLE_PIG)
+  static uint32_t lastBleShutdownAttempt = 0;
+  if (app.headless && app.bluetoothEnabled && millis() - lastBleShutdownAttempt >= 1000) {
+    lastBleShutdownAttempt = millis();
+    if (!BleWebBridge::disable(app)) Serial.println("BLE shutdown retry failed");
+  }
+  if (!app.headless) BleWebBridge::poll(app);
+  pollButton();
+  pollFeedbackEvents();
+  pollPiezo();
+#endif
   if (holdChannelPending && !app.reconnectActive) {
     if (!wifiScanPending && !app.bleScanInProgress) {
       const esp_err_t result = setCaptureChannel(app.captureChannel);

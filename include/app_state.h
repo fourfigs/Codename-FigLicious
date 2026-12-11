@@ -183,6 +183,13 @@ struct AppState {
   ContactObservation contacts[kMaxContacts];
   bool touchCalibrated = false;
   bool beepAvailable = false;
+  bool beepEnabled = true;
+  bool beepMuted = false;
+  bool bluetoothEnabled = false, bluetoothConnected = false, bluetoothPinVisible = false;
+  uint32_t bluetoothPasskey = 0;
+  uint32_t newNetworkEvents = 0, webVisitEvents = 0, ouiAlertEvents = 0;
+  uint32_t ouiAlertUntilMs = 0;
+  char ouiAlertLabel[32] = {};
   bool vibrationAvailable = false;
 };
 
