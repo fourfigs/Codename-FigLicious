@@ -45,6 +45,9 @@ class WardriverUI {
   uint32_t frameMs_ = 0;
   // Render in strips: 15 KB rather than a 300 KB full framebuffer.
   uint16_t strip_[480 * 16] = {};
+#if defined(FIGLICIOUS_CYD28)
+  uint16_t scaled_[320 * 12] = {};
+#endif
   int16_t stripY_ = -1;
 
   void initDisplay();
@@ -66,6 +69,7 @@ class WardriverUI {
   void button(int16_t x, int16_t y, int16_t w, int16_t h,
               const char* label, uint16_t accent, bool active = false);
   void drawCyberPig(int16_t centerX, int16_t centerY, uint8_t scale);
+  void drawCyberFigNewton(int16_t centerX, int16_t centerY, uint8_t scale);
   void drawCyberBackdrop();
   void drawChrome(const AppState& state);
   void drawDock(const AppState& state);

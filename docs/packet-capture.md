@@ -1,10 +1,10 @@
-# Packet capture and passive recovery observation
+# Packet capture and reconnect audit
 
 ## Hardware and build status
 
 The target is the Seeed XIAO ESP32-C5, the combined ST7796S/XPT2046/microSD module, and an ATGM336H GPS connected by its TX line to D7/GPIO12 at 9600 baud. All display, touch and SD operations stay on the main task because they share SPI. The Wi-Fi callback copies frames to a queue; it never writes to SD or draws the screen.
 
-This passive beta links the standard SDK Wi-Fi library. The supplied archive is preserved locally but is not selected by the beta build. Active deauthentication and PMKID-provocation implementations are excluded from the beta source and package.
+The 4 Fig audit beta links the project-local `updated-lib/libnet80211.a`. The native target monitor can request a short deauthentication transmission test for an observed client. Raw received frames are still recorded separately from transmit attempts. PMKID association probing is not implemented.
 
 See [versioned beta builds](beta-builds.md) for the current build process and output layout. The old `release/figlicious.bin` predates these source changes. Physical-device behavior remains unverified.
 
@@ -15,6 +15,7 @@ See [versioned beta builds](beta-builds.md) for the current build process and ou
 | `/run-NNNNN.csv` | Existing discovery observations |
 | `/capture-NNNNN.pcap` | Raw received 802.11 frames, without FCS; link type 105 |
 | `/capture-NNNNN.csv` | One metadata row per stored PCAP packet, joined by `packet` number within that pair of files |
+| `/reconnect-NNNNN.csv` | Bounded transmit attempt results and completion reason |
 | `/tattle-NNNNN.csv` | Passive name/recovery observations, packet references and window completion/cancellation/errors |
 
 PCAP/index files use unused names and never intentionally overwrite an existing pair. New pairs are opened after capture stops/restarts or when the timestamp source changes between GPS UTC and uptime. Consequently one run can produce multiple capture pairs. Writes are flushed approximately once per second and when capture stops. Power loss can lose buffered data or leave a final incomplete record. A partial write can leave the last PCAP packet without its matching CSV row; a write failure stops capture and stops further capture.
@@ -61,4 +62,6 @@ Raw capture keeps all delivered traffic on the current channel. `focus_session`,
 
 Recovery watches are passive. Use **TATTLE TALE** to observe a manual AP reboot or client reconnection. The UI records observed association responses and traffic, with missing observations reported as incomplete evidence. See [Tattle Tale](tattle-tale.md) for result semantics and limits.
 
-The implementation uses Espressif's [promiscuous receive APIs and driver-task callback model](https://docs.espressif.com/projects/esp-idf/en/v5.5.2/esp32c5/api-guides/wifi.html#wi-fi-sniffer-mode). The passive beta uses the SDK library and does not transmit raw test frames.
+In **TARGET & MONITOR**, select one client or **ALL CLIENTS ON THIS AP**, then tap the reconnect-and-capture button. At least one client of that AP must have been observed within the last 60 seconds. The all-clients option uses a broadcast receiver address but retains the selected AP BSSID; it does not target other APs on the channel. Capture must be active on the held channel with a working SD card; the trusted-LAN dashboard connection must be off. The firmware caps transmit power at 8 dBm, makes at most three deauthentication attempts four seconds apart, and ends after 16 seconds or on error. It restores the previous power setting and leaves passive capture running. The reconnect CSV records accepted or rejected transmit calls. Accepted means the driver accepted a frame, not that any client disconnected. Inspect the paired PCAP and CSV for actual association, PMKID and M1–M4 EAPOL evidence; message counts alone do not prove a complete handshake.
+
+The implementation uses Espressif's [promiscuous receive APIs and driver-task callback model](https://docs.espressif.com/projects/esp-idf/en/v5.5.2/esp32c5/api-guides/wifi.html#wi-fi-sniffer-mode). A successful build does not establish that this archive permits deauthentication transmission on physical hardware.

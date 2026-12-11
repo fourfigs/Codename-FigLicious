@@ -1,9 +1,10 @@
-PIG-licious Neon Swine Wardriver
-I am building PIG-licious for the Seeed Studio XIAO ESP32-C5 in two hardware editions: Big Pig, the full-color touchscreen wardriver, and Little Pig, the compact OLED wardriver with a multifunction button. Both editions are intended to share the same passive observation, GPS, SD logging and browser-dashboard core while using hardware-specific local interfaces.
+# FIGlicious
+
+**Friendlyish Information Gathering is Delicious.** FIGlicious runs on the Seeed Studio XIAO ESP32-C5. The touchscreen edition is **4 Fig**; the planned compact OLED edition is **One Fig**.
 
 The firmware uses only observations reported by connected hardware. A missing GPS fix, SD card, or radio receiver is shown as unavailable instead of being replaced with sample data.
 Hardware editions
-Component	Big Pig	Little Pig
+Component	4 Fig	One Fig
 Controller	Seeed Studio XIAO ESP32-C5	Seeed Studio XIAO ESP32-C5
 Onboard radio	Dual-band 2.4/5 GHz Wi-Fi and BLE	Dual-band 2.4/5 GHz Wi-Fi and BLE
 Display	480×320 ST7796S SPI TFT	Approx. 0.96-inch 128×64 I²C OLED (controller to be confirmed)
@@ -12,43 +13,43 @@ Storage	SPI full-size SD slot on the display assembly	Separate six-pin SPI SD mo
 GPS	ATGM336H, receive-only UART	ATGM336H, receive-only UART
 Audio	Proposed two-pin passive piezo buzzer	Proposed two-pin passive piezo buzzer
 Browser dashboard	Existing implementation	Shared dashboard intended
-Firmware status	Existing 0.1.0-beta.2 source builds; hardware unverified	Proposed hardware profile; firmware build and hardware unverified
+Firmware status	0.1.0-beta.4 builds; active radio behavior unverified	Proposed hardware profile; firmware build and hardware unverified
 
 
-Big Pig and Little Pig are hardware editions, not independent semantic version numbers. I keep the same core firmware version in VERSION. I do not reserve GPIOs for external radios; neither edition currently requires an NRF24, CC1101 or other external transceiver. No modified SDK libraries are required.
+4 Fig and One Fig are hardware editions, not independent semantic version numbers. The current 4 Fig build links `updated-lib/libnet80211.a` and records its hash in the package manifest.
 
-The following descriptions of implemented firmware features refer to the existing Big Pig source unless explicitly identified as Little Pig plans.
+The following descriptions of implemented firmware features refer to the existing 4 Fig source unless explicitly identified as One Fig plans.
 
-The existing Big Pig on-device UI is implemented in src/ui.cpp. Its cyberpunk pig theme uses a code-drawn mascot, dark purple panels, pink/cyan accents and neon control borders. No external artwork is required. Preview images under docs/ui/pig-*.png use clearly synthetic fixture data. I regenerate those visual previews with bash scripts/preview_ui.sh; that script does not initialize radios or run firmware tests.
+The existing 4 Fig on-device UI is implemented in src/ui.cpp. Its cyberpunk pig theme uses a code-drawn mascot, dark purple panels, pink/cyan accents and neon control borders. No external artwork is required. Preview images under docs/ui/pig-*.png use clearly synthetic fixture data. I regenerate those visual previews with bash scripts/preview_ui.sh; that script does not initialize radios or run firmware tests.
 
-PIG-licious adds a local browser dashboard over an existing trusted Wi-Fi connection, with live scan state, selectable AP/client/BLE radar, capture counters and local sighting history. The PIGotchi companion is available from the web tab or by tapping the pig on the Big Pig native screen. Little Pig is intended to expose a compact PIGotchi status page through its OLED and button. Repeated sightings produce review cues with explicit limits; they do not establish that a device is tracking me. See [web UI, PIGotchi and guard details](docs/piglicious-web.md) for connection/setup, persistence, resource limits and hidden-SSID evidence.
+FIGlicious adds a local browser dashboard over an existing trusted Wi-Fi connection, with live scan state, selectable AP/client/BLE radar, capture counters and local sighting history. The PIGotchi companion is available from the web tab or by tapping the pig on the 4 Fig native screen. One Fig is intended to expose a compact PIGotchi status page through its OLED and button. Repeated sightings produce review cues with explicit limits; they do not establish that a device is tracking me. See [web UI, PIGotchi and guard details](docs/piglicious-web.md) for connection/setup, persistence, resource limits and hidden-SSID evidence.
 
 [Tattle Tale](docs/tattle-tale.md) adds passive hidden-SSID evidence, manual-reboot/client-reconnection observation windows, per-AP client names and last-observed IPs, and advertised TSF-derived age. Hidden names remain bold and badged in the web UI after recovery. Findings include packet references and observed outcomes; missing traffic is not reported as proof of failure. Reboots remain manual.
 Radio-use confirmation
 The radio interface is designed for lab use only. Before I start a radio scan, I must check the box and press Confirm:
-I confirm I will use this device only in a lab or on systems I am authorized to assess. This firmware performs receive-only scans.
+I confirm I will use this device only in a lab or on systems I am authorized to assess. Active reconnect tests are manually started and record received authentication evidence.
 
-The confirmation is saved on the device. Scanning stays locked until confirmed. This beta uses passive discovery, received-packet capture, and manual reboot/client reconnection observation. It has no deauthentication transmission or PMKID-provocation actions and links the standard SDK Wi-Fi library.
+The confirmation is saved on the device. Scanning stays locked until confirmed. Discovery and Tattle Tale observation are passive. The 4 Fig target monitor offers a bounded reconnect transmission for a selected AP/client; the device records attempts separately from received evidence. The build links the local radio archive. Hardware transmission has not been verified.
 Packet capture and reconnection logs
 When I start scanning with an SD card mounted, the firmware also records raw received Wi-Fi frames to /capture-NNNNN.pcap and a matching /capture-NNNNN.csv index. The index includes SSID when known, AP/client/transmitter/receiver MACs, the XIAO observer MAC, GPS-derived UTC when fresh, receive uptime, GPS-fix status, the observer location, channel and RSSI. AP-location estimates are separate fields labeled strongest_signal_observer_fix, with their supporting time, RSSI and fix count. They are approximate observation-based estimates, not surveyed AP coordinates. Authentication/association events, visible PMKIDs and EAPOL-Key message hints are marked. Encrypted bytes are preserved as received.
 
-Open a Wi-Fi contact and choose TARGET & MONITOR for passive channel monitoring, or TATTLE TALE for bounded name/recovery observation. Reboot an AP or reconnect a client manually. No observation alone proves application recovery. RESUME SCAN returns to channel discovery.
+Open a Wi-Fi contact and choose TARGET & MONITOR to hold its channel. Select one observed client or the all-clients option for that AP, then choose RECONNECT + CAPTURE. The test makes at most three attempts over 16 seconds and limits transmit power to 8 dBm, restoring the prior setting afterward. `/reconnect-NNNNN.csv` records attempt results; the normal PCAP/CSV pair preserves received EAPOL, M1–M4 hints, and PMKID evidence from the held channel. An accepted transmit call does not prove the client disconnected or that a complete handshake was captured. TATTLE TALE remains a passive observation window. RESUME SCAN returns to channel discovery.
 
-See [packet capture details](docs/packet-capture.md) for the log schema, timing, resource limits and interpretation. Captures are independent of the 100-contact UI cache. The current source builds as 0.1.0-beta.2 and passes host UI/GPS tests. Physical-device operation remains unverified; earlier release binaries predate these changes.
-Big Pig headless startup
+See [packet capture details](docs/packet-capture.md) for the log schema, timing, resource limits and interpretation. Captures are independent of the 100-contact UI cache. The 0.1.0-beta.4 source builds; physical-device operation remains unverified.
+4 Fig headless startup
 At boot, the firmware reads the ST7796S display ID. If no supported display responds, it skips touch calibration and enables the web UI automatically. Failed touch calibration also falls back to headless mode. Saved trusted Wi-Fi credentials are tried first. With no saved network, or after a 20-second connection timeout, the setup hotspot starts:
 - Network: Figlicious
-- Password: Figlicious-Setup (case sensitive)
+- Password: FigNewtons-Setup (case sensitive)
 - Setup address: http://192.168.4.1/
-- Browser login: BigPig / Figlicious-Setup (case sensitive)
-In Connection & captures, confirm lab use and save the trusted network. After joining it, open the hostname shown in the browser's connection message. USB serial at 115200 baud also prints the address. Headless mode keeps the same browser login on trusted Wi-Fi. Screen mode uses BigPig with its device-screen key on trusted Wi-Fi. The setup hotspot is for configuration; scanning requires joining trusted Wi-Fi and confirming lab use.
+- Browser login: FIG / Newtons (case sensitive)
+In Connection & captures, confirm lab use and save the trusted network. After joining it, open the hostname shown in the browser's connection message. USB serial at 115200 baud also prints the address. The browser uses the same login in setup, headless, and screen modes. The setup hotspot is for configuration; scanning requires joining trusted Wi-Fi and confirming lab use.
 
 Automatic screen detection requires TFT SDO connected to the shared D9/GPIO9 MISO line. A display without read-back cannot be distinguished from an absent display; add -DFIGLICIOUS_FORCE_DISPLAY to PlatformIO build_flags for an existing write-only screen installation. No extra detection pin is assigned. GPS is optional. Without SD, setup and live scanning work, but captures, saved history and observation logs are unavailable. Physical headless operation remains unverified.
 
-Little Pig will use a dedicated OLED hardware profile rather than the ST7796S display-ID and touch-calibration startup path. I intend to retain browser-based setup and lab-use confirmation, including a headless fallback if the OLED is unavailable. This Little Pig startup behavior has not been implemented or tested. The existing BigPig browser login is documented above; no separate Little Pig credentials have been established.
+One Fig will use a dedicated OLED hardware profile rather than the ST7796S display-ID and touch-calibration startup path. I intend to retain browser-based setup and lab-use confirmation, including a headless fallback if the OLED is unavailable. This One Fig startup behavior has not been implemented or tested.
 Hardware pinout
-Both editions preserve the existing SD SPI, GPS UART and proposed buzzer assignments. The pin numbers below follow my existing XIAO ESP32-C5 design reference; no existing TFT, touch, SD or GPS signal is remapped on Big Pig. Little Pig replaces the TFT and touch hardware with an OLED and a button.
-XIAO pin	GPIO	Big Pig	Little Pig
+Both editions preserve the existing SD SPI, GPS UART and proposed buzzer assignments. The pin numbers below follow my existing XIAO ESP32-C5 design reference; no existing TFT, touch, SD or GPS signal is remapped on 4 Fig. One Fig replaces the TFT and touch hardware with an OLED and a button.
+XIAO pin	GPIO	4 Fig	One Fig
 D0	1	Available	OLED SDA
 D1	0	Available	OLED SCL
 D2	25	TFT CS	Unused (boot-time sampled)
@@ -62,7 +63,7 @@ D9	9	Shared SPI MISO	SD MISO
 D10	10	Shared SPI MOSI	SD MOSI
 
 
-Big Pig — TFT and touchscreen
+4 Fig — TFT and touchscreen
 I preserve the XIAO ESP32-C5's normal SPI pins from the pinout diagram: D8/GPIO8 SCK, D9/GPIO9 MISO, and D10/GPIO10 MOSI. The display, touch controller, and SD card share those SPI signals and each uses a separate chip-select line.
 Connection	XIAO ESP32-C5	Module pin	Notes
 SPI clock	D8 / GPIO8	TFT SCK, touch T_CLK, SD SCK	Shared SPI clock
@@ -85,8 +86,8 @@ I check the display breakout's silkscreen and J1 setting before connecting power
 The assignments use the GPIOs shown in my XIAO C5 design reference and do not use the GPIO26/27/28 boot-mode strap group. GPIO25 and GPIO7 are also boot-time sampled pins on the C5 family; the display's CS/DC inputs must not drive them to an unintended level during reset. I verify the breakout input bias and startup behavior before treating boot reliability as hardware-tested.
 
 The display pin table identifies SDO/MISO as LCD read data and is needed for automatic display detection. (LCDWiki 4.0-inch ST7796 module pin table)
-Little Pig — OLED and multifunction button
-Little Pig replaces the SPI TFT and XPT2046 touchscreen with a four-pin I²C OLED and a momentary button. The SD card uses its own six-pin SPI breakout. I keep D2/GPIO25 and D3/GPIO7 unused to avoid introducing loads on those boot-time sampled pins.
+One Fig — OLED and multifunction button
+One Fig replaces the SPI TFT and XPT2046 touchscreen with a four-pin I²C OLED and a momentary button. The SD card uses its own six-pin SPI breakout. I keep D2/GPIO25 and D3/GPIO7 unused to avoid introducing loads on those boot-time sampled pins.
 OLED display
 OLED pin	XIAO ESP32-C5	Notes
 VCC	3V3	Use a 3.3 V-compatible module
@@ -134,33 +135,33 @@ Piezo −	GND	Common ground
 
 The buzzer connection assumes a small two-pin, 3.3 V-compatible passive piezo element. I will confirm its type and electrical rating before connecting it directly to the GPIO. If it is an electromagnetic or higher-current buzzer, I will use a suitable driver circuit instead. The intended firmware uses PWM for startup sounds, UI feedback and configurable alerts. No external radio or vibration motor GPIO is reserved.
 Firmware build
-Big Pig — existing build target
+4 Fig — existing build target
 I build the existing C5 firmware with PlatformIO:
 pio run -e wardriver
 The resulting application image is .pio/build/wardriver/firmware.bin. To flash from PlatformIO when the XIAO is connected:
 pio run -e wardriver -t upload
 I do not call an image flashable until the build completes successfully. I have not tested this firmware on connected hardware. The existing wardriver target predates the proposed buzzer assignment; it is not evidence that buzzer support has been implemented.
-Little Pig — planned build target
-I intend to add a separate PlatformIO hardware profile (proposed name: little-pig) for the OLED, button and buzzer. It will share the core firmware and use a hardware-specific display and input layer. I will retain wardriver for Big Pig to avoid breaking the existing build workflow. The Little Pig environment name is a proposal; it has not been added to platformio.ini or compiled. No Little Pig binary is claimed to exist.
+One Fig — planned build target
+I intend to add a separate PlatformIO hardware profile (proposed name: little-pig) for the OLED, button and buzzer. It will share the core firmware and use a hardware-specific display and input layer. I will retain wardriver for 4 Fig to avoid breaking the existing build workflow. The One Fig environment name is a proposal; it has not been added to platformio.ini or compiled. No One Fig binary is claimed to exist.
 SDK and library policy
-Both hardware editions use stock Espressif SDK libraries, including the original libnet80211.a for the selected chip and framework version. I use official, unmodified framework packages and project-local application code. The previously supplied modified archive is not required or linked. No global SDK archive should be overwritten, and modified archives are not part of the release package.
+The current 4 Fig build links the project-local `updated-lib/libnet80211.a` without overwriting the framework package. The archive is kept locally and its SHA-256 is included in the package manifest. The radio patch still requires a physical transmission test.
 Versioned beta builds
-The single version source is VERSION (initial beta 0.1.0-beta.1; current documented source 0.1.0-beta.2). Run pio run -e wardriver for the existing Big Pig target. Successful builds package versioned individual BIN files, a merged image, SHA-256 checksums, flash offsets, and a source fingerprint in builds/XiaoC5/<version>/. See [beta build notes](docs/beta-builds.md).
+The single version source is VERSION (current source 0.1.0-beta.4). Run `pio run -e wardriver` for 4 Fig. Successful builds package versioned individual BIN files, a merged image, SHA-256 checksums, flash offsets, and a source fingerprint in `builds/XiaoC5/<version>/`. See [beta build notes](docs/beta-builds.md).
 
 Once both profiles are implemented, I intend to distinguish hardware editions in the package path and binary filenames to prevent flashing the wrong configuration. Proposed layout:
 builds/XiaoC5/<version>/
-├── BigPig/
-│   └── PIG-licious-BigPig-XIAO-ESP32-C5-<version>-full.bin
-└── LittlePig/
-    └── PIG-licious-LittlePig-XIAO-ESP32-C5-<version>-full.bin
+├── 4Fig/
+│   └── figlicious-4Fig-XIAO-ESP32-C5-<version>-full.bin
+└── OneFig/
+    └── figlicious-OneFig-XIAO-ESP32-C5-<version>-full.bin
 Each edition will retain its own individual images, checksums, offsets and source fingerprint. This layout is proposed; the existing packaging scripts have not been changed. Hardware-specific builds use the same SemVer version for the corresponding source release.
 Next steps
 - Confirm the OLED controller, I²C address, SD breakout voltage requirements and passive piezo rating.
-- Add the Little Pig hardware profile and compact OLED/button interface.
+- Add the One Fig hardware profile and compact OLED/button interface.
 - Implement and validate shared buzzer support on both editions.
 - Build and test each edition independently, including startup, GPS, SD, UI and browser fallback.
 - Update packaging to identify each hardware edition and preserve build provenance.
-- Add reconnect tests.
+- Verify reconnect transmission on physical hardware.
 - Add active PMKID/handshake testing.
 - Add a combined handshake and reconnect test.
-These are planned features, not capabilities of the current passive beta. The existing active-test roadmap items remain deferred and are outside the current stock-SDK, receive-only hardware-edition work.
+The remaining features are planned. Active PMKID association checks and One Fig builds are not in this 4 Fig beta.

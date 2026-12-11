@@ -12,7 +12,6 @@
 #include <Preferences.h>
 #include <SD.h>
 #include <esp_wifi.h>
-#include <esp_random.h>
 #include <stdlib.h>
 #include <ctype.h>
 
@@ -25,7 +24,9 @@ String ssid, password, host;
 bool joining = false, pendingSwitch = false, resumeScan = false;
 uint32_t joinSince = 0, switchAt = 0, lastStatus = 0;
 constexpr char kSetupSsid[] = "Figlicious";
-constexpr char kSetupPassword[] = "Figlicious-Setup";
+constexpr char kSetupPassword[] = "FigNewtons-Setup";
+constexpr char kDashboardUser[] = "FIG";
+constexpr char kDashboardPassword[] = "Newtons";
 
 String quote(const char* value) {
   String out = "\"";
@@ -43,8 +44,7 @@ void headers() {
 }
 bool auth(bool mutation = false) {
   headers();
-  const char* loginKey = state->headless || state->webProvisioning ? kSetupPassword : state->webKey;
-  if (!server.authenticate("BigPig", loginKey)) { server.requestAuthentication(BASIC_AUTH, "PIG-licious local dashboard"); return false; }
+  if (!server.authenticate(kDashboardUser, kDashboardPassword)) { server.requestAuthentication(BASIC_AUTH, "FIGlicious local dashboard"); return false; }
   if (mutation && server.header("X-PIGlicious-Request") != "local") { server.send(403, "text/plain", "A local dashboard request is required"); return false; }
   if (mutation && server.hasHeader("Origin") && server.header("Origin") != "http://" + server.hostHeader()) { server.send(403, "text/plain", "Origin mismatch"); return false; }
   return true;
@@ -265,11 +265,10 @@ void connect() {
 void begin(AppState& app, void (*action)(UiAction)) {
   state = &app; dispatch = action;
   Preferences prefs; prefs.begin("pig-web", false);
-  ssid = prefs.getString("ssid", ""); password = prefs.getString("wifi-pass", ""); String key = prefs.getString("key", "");
-  if (key.length() != 16) { static const char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; key = ""; for (unsigned i = 0; i < 16; ++i) key += alphabet[esp_random() % (sizeof(alphabet) - 1)]; prefs.putString("key", key); }
-  prefs.end(); strlcpy(app.webKey, key.c_str(), sizeof(app.webKey));
+  ssid = prefs.getString("ssid", ""); password = prefs.getString("wifi-pass", "");
+  prefs.end(); app.webKey[0] = 0;
   strlcpy(app.webSsid, ssid.c_str(), sizeof(app.webSsid)); strlcpy(app.webStatus, "Web Wi-Fi disabled", sizeof(app.webStatus));
-  host = "pig-licious-"; for (const char* p = app.observerMac + (strlen(app.observerMac) >= 5 ? strlen(app.observerMac) - 5 : 0); *p; ++p) if (*p != ':') host += char(tolower(*p));
+  host = "figlicious-"; for (const char* p = app.observerMac + (strlen(app.observerMac) >= 5 ? strlen(app.observerMac) - 5 : 0); *p; ++p) if (*p != ':') host += char(tolower(*p));
   const char* tracked[] = {"X-PIGlicious-Request", "Origin"}; server.collectHeaders(tracked, 2);
   server.on("/", HTTP_GET, [] { if (!auth()) return; server.sendHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"); server.send_P(200, "text/html; charset=utf-8", kPigWebHtml); });
   server.on("/api/state", HTTP_GET, snapshot); server.on("/api/history", HTTP_GET, history);

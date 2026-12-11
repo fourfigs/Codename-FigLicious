@@ -1,22 +1,22 @@
-# PIG-licious, PIGotchi and repeated sightings
+# FIGlicious, PIGotchi and repeated sightings
 
 ## Status
 
-The firmware source now contains the embedded PIG-licious dashboard, local SD sighting history, observed Wi-Fi-client contacts, and a PIGotchi companion screen. The dashboard is in `web/index.html` and embedded into program flash by `scripts/embed_web.py`. It has no CDN assets, external scripts or cloud service.
+The firmware source now contains the embedded FIGlicious dashboard, local SD sighting history, observed Wi-Fi-client contacts, and a PIGotchi companion screen. The dashboard is in `web/index.html` and embedded into program flash by `scripts/embed_web.py`. It has no CDN assets, external scripts or cloud service.
 
-Visual previews use the explicit `?demo=1` mode, which never fetches a device API or performs radio/network tests. Native screen previews use `scripts/preview_ui.sh`, which renders sample state through the actual screen drawing code. The `0.1.0-beta.2` firmware build and host UI/GPS tests pass, including absent-display and ST7796S-ID fixtures. Browser integration and physical-device operation remain unverified; earlier release binaries predate these changes.
+Visual previews use the explicit `?demo=1` mode, which never fetches a device API or performs radio/network tests. Native screen previews use `scripts/preview_ui.sh`, which renders sample state through the actual screen drawing code. The dashboard header embeds the generated Fig Newton logo from `web/figlicious-logo-128.png`; the full-resolution source is in `art/figlicious-fig-newton.png`. The 0.1.0-beta.4 firmware build and host UI/GPS tests pass. Browser integration and physical-device operation remain unverified.
 
 ## Connect to an existing trusted Wi-Fi network
 
 1. With a screen, confirm lab use and pause scanning. Wait for the current asynchronous scan to finish. Headless startup skips touch calibration and automatically enables web Wi-Fi.
-2. With a screen, open SETUP and enable **PIG-LICIOUS WEB WIFI**. With no saved network, the device starts a password-protected setup hotspot. Its name is `Figlicious` and password is `Figlicious-Setup` (case sensitive).
-3. Join that hotspot and open `http://192.168.4.1/`. Log in as `BigPig` with `Figlicious-Setup` (case sensitive). Confirm lab use in **Connection & captures** if not already confirmed.
+2. With a screen, open SETUP and enable **FIGLICIOUS WEB WIFI**. With no saved network, the device starts a password-protected setup hotspot. Its name is `Figlicious` and password is `FigNewtons-Setup` (case sensitive).
+3. Join that hotspot and open `http://192.168.4.1/`. Log in as `FIG` with `Newtons` (case sensitive). Confirm lab use in **Connection & captures** if not already confirmed.
 4. In **Connection & captures**, enter the trusted network's SSID/password. The device leaves the setup hotspot and joins that network.
-5. Join the same trusted network. Use the hostname shown in the browser connection message or the address printed over USB serial at 115200 baud or displayed in SETUP. Headless login remains `BigPig` / `Figlicious-Setup`; screen mode uses `BigPig` with its device-screen key. Start or pause scanning from the dashboard or device.
+5. Join the same trusted network. Use the hostname shown in the browser connection message or the address printed over USB serial at 115200 baud or displayed in SETUP. The dashboard login remains `FIG` / `Newtons`. Start or pause scanning from the dashboard or device.
 
 The setup hotspot is not the normal live-scanning transport. Normal operation is a station connection to the user's existing trusted network. Failure to connect for twenty seconds returns to the setup hotspot and pauses scanning, making the failure visible on the device.
 
-Every route requires authentication. Setup and headless mode use `BigPig` / `Figlicious-Setup`; screen mode on trusted Wi-Fi uses `BigPig` with a randomly generated per-device key. Changes also require the dashboard's custom request header and a matching browser Origin when supplied. Credentials are saved in the ESP32's NVS, which this project does not configure as encrypted storage. This is a private-LAN interface over HTTP; no Internet forwarding or public hosting is configured. The device key is not returned by the state API.
+Every route requires authentication with `FIG` / `Newtons`. Changes also require the dashboard's custom request header and a matching browser Origin when supplied. Trusted Wi-Fi credentials are saved in the ESP32's NVS, which this project does not configure as encrypted storage. This is a private-LAN interface over HTTP; no Internet forwarding or public hosting is configured.
 
 Background scanning shares one radio with the LAN connection. The dashboard polls state every two seconds with one request in flight and a fifteen-second timeout. It explicitly marks delayed updates rather than presenting old state as fresh. The phase and last received channel describe observations at the update time, not simultaneous reception on every channel. The channel comes from receive metadata; scanning can move on before the next browser update. Espressif documents [background scanning and home-channel visits](https://docs.espressif.com/projects/esp-idf/en/latest/esp32c5/api-guides/wifi-driver/station-scenarios.html).
 

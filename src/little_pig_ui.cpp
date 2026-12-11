@@ -85,7 +85,7 @@ void LittlePigUI::flush() {
   }
 }
 void LittlePigUI::chrome(const char* title, const AppState& state) {
-  text(1, 1, "PIG-LICIOUS"); text(87, 1, state.scanningEnabled ? "SCAN" : "PAUSE");
+  text(1, 1, "FIGLICIOUS"); text(87, 1, state.scanningEnabled ? "SCAN" : "PAUSE");
   for (int x = 0; x < 128; ++x) pixel(x, 7);
   text(1, 10, title);
 }

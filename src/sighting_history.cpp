@@ -102,7 +102,7 @@ void pig(AppState& state) {
   else if (state.reviewDevices) { mood = "watchful"; message = "Repeated sightings to review. Familiar is not proof."; }
   else if (state.reconnectActive || state.monitoringActive) { mood = "focused"; message = "Watching your selected lab target."; }
   else if (state.scanningEnabled) { mood = "curious"; message = "Sniffing signals. Building your local sighting history."; }
-  else if (state.webConnected) { mood = "social"; message = "PIG-licious is connected. The dashboard is ready."; }
+  else if (state.webConnected) { mood = "social"; message = "FIGlicious is connected. The dashboard is ready."; }
   strlcpy(state.pigMood, mood, sizeof(state.pigMood)); strlcpy(state.pigMessage, message, sizeof(state.pigMessage));
   state.pigLevel = state.knownDevices >= 100 ? 3 : state.knownDevices >= 10 ? 2 : 1;
 }

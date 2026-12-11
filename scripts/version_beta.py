@@ -18,6 +18,7 @@ if not destination.exists() or destination.read_text() != header:
     destination.write_text(header)
 
 files = [root / "VERSION", root / "platformio.ini"]
+files.append(root / "updated-lib/libnet80211.a")
 for folder in ("src", "include", "scripts", "web"):
     files.extend(p for p in (root / folder).rglob("*") if p.is_file()
                  and "__pycache__" not in p.parts and p.suffix != ".pyc"
@@ -36,4 +37,4 @@ for manifest_path in (root / "builds/XiaoC5").glob("*/manifest.json"):
     if manifest["version"] == version and manifest["source_sha256"] != fingerprint:
         raise RuntimeError("Source changed: increment VERSION before packaging another beta")
 env.Replace(PIG_BETA_VERSION=version, PIG_SOURCE_SHA256=fingerprint)
-print("PIG-licious " + version + " / XiaoC5 / passive beta")
+print("FIGlicious " + version + " / XiaoC5 / audit beta")

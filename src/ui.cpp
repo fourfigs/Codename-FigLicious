@@ -10,6 +10,11 @@
 namespace {
 constexpr int16_t kWidth = 480;
 constexpr int16_t kHeight = 320;
+#if defined(FIGLICIOUS_CYD28)
+constexpr int16_t kPhysicalWidth = 320, kPhysicalHeight = 240;
+#else
+constexpr int16_t kPhysicalWidth = kWidth, kPhysicalHeight = kHeight;
+#endif
 constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) { return ((r & 0xf8) << 8) | ((g & 0xfc) << 3) | (b >> 3); }
 constexpr uint16_t C_BG = rgb(12, 6, 23);
 constexpr uint16_t C_PANEL = rgb(28, 17, 46);
@@ -25,6 +30,8 @@ constexpr uint16_t C_TEXT = rgb(245, 233, 255);
 constexpr uint16_t C_MUTED = rgb(171, 151, 190);
 constexpr uint16_t C_PIG = rgb(168, 69, 137);
 constexpr uint16_t C_SNOUT = rgb(255, 141, 202);
+constexpr uint16_t C_CRUST = rgb(230, 151, 75);
+constexpr uint16_t C_FILL = rgb(112, 8, 67);
 constexpr uint16_t C_DARK = 0x0000;
 constexpr int16_t kDockY = 278;
 constexpr uint32_t kLiveMs = 30000;
@@ -42,14 +49,12 @@ bool WardriverUI::begin(SPIClass& spi, const BoardPins& pins) {
   digitalWrite(pins_.touchCs, HIGH);
   pinMode(pins_.sdCs, OUTPUT);
   digitalWrite(pins_.sdCs, HIGH);
-  pinMode(pins_.nrfCsn, OUTPUT);
-  digitalWrite(pins_.nrfCsn, HIGH);
-  pinMode(pins_.ccCs, OUTPUT);
-  digitalWrite(pins_.ccCs, HIGH);
-  pinMode(pins_.nrfCe, OUTPUT);
-  digitalWrite(pins_.nrfCe, LOW);
+  if (pins_.nrfCsn >= 0) { pinMode(pins_.nrfCsn, OUTPUT); digitalWrite(pins_.nrfCsn, HIGH); }
+  if (pins_.ccCs >= 0) { pinMode(pins_.ccCs, OUTPUT); digitalWrite(pins_.ccCs, HIGH); }
+  if (pins_.nrfCe >= 0) { pinMode(pins_.nrfCe, OUTPUT); digitalWrite(pins_.nrfCe, LOW); }
   pinMode(pins_.tftDc, OUTPUT);
   digitalWrite(pins_.tftDc, HIGH);
+  if (pins_.tftBacklight >= 0) { pinMode(pins_.tftBacklight, OUTPUT); digitalWrite(pins_.tftBacklight, LOW); }
 
   // The shared bus is initialized once here; touch, SD, and radios can reuse it.
   spi_->begin(pins_.spiSck, pins_.spiMiso, pins_.spiMosi, -1);
@@ -69,12 +74,17 @@ bool WardriverUI::begin(SPIClass& spi, const BoardPins& pins) {
     const uint8_t low = spi_->transfer(0);
     digitalWrite(pins_.tftCs, HIGH);
     spi_->endTransaction();
+#if defined(FIGLICIOUS_CYD28)
+    displayDetected_ = high == 0x93 && (low == 0x41 || low == 0x42);
+#else
     displayDetected_ = high == 0x77 && low == 0x96;
+#endif
     delay(10);
   }
 #endif
   if (!displayDetected_) { spi_ = nullptr; return false; }
   initDisplay();
+  if (pins_.tftBacklight >= 0) digitalWrite(pins_.tftBacklight, HIGH);
   dirty_ = true;
   return true;
 }
@@ -114,6 +124,19 @@ void WardriverUI::commandData(uint8_t cmd, const uint8_t* bytes, size_t count) {
 }
 
 void WardriverUI::initDisplay() {
+#if defined(FIGLICIOUS_CYD28)
+  command(0x01); // ILI9341 software reset.
+  delay(150);
+  command(0x11); // Sleep out.
+  delay(120);
+  const uint8_t madctl = 0x28; // Landscape, BGR.
+  commandData(0x36, &madctl, 1);
+  const uint8_t pixelFormat = 0x55;
+  commandData(0x3A, &pixelFormat, 1);
+  command(0x29);
+  delay(20);
+  fillScreen(C_BG);
+#else
   delay(10);
   command(0x01);  // Software reset; hardware RESET is tied high.
   delay(120);
@@ -146,10 +169,11 @@ void WardriverUI::initDisplay() {
   command(0x29);  // Display on.
   delay(20);
   fillScreen(C_BG);
+#endif
 }
 
 void WardriverUI::addressWindow(int16_t x, int16_t y, int16_t w, int16_t h) {
-  if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > kWidth || y + h > kHeight) return;
+  if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > kPhysicalWidth || y + h > kPhysicalHeight) return;
   const uint16_t x1 = static_cast<uint16_t>(x + w - 1);
   const uint16_t y1 = static_cast<uint16_t>(y + h - 1);
   const uint8_t col[] = {static_cast<uint8_t>(x >> 8), static_cast<uint8_t>(x),
@@ -186,11 +210,20 @@ void WardriverUI::fillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t 
       std::fill_n(strip_ + (row - stripY_) * kWidth + x, w, color);
     return;
   }
+#if defined(FIGLICIOUS_CYD28)
+  const int16_t px = x * kPhysicalWidth / kWidth;
+  const int16_t py = y * kPhysicalHeight / kHeight;
+  const int16_t pw = ((x + w) * kPhysicalWidth + kWidth - 1) / kWidth - px;
+  const int16_t ph = ((y + h) * kPhysicalHeight + kHeight - 1) / kHeight - py;
+  addressWindow(px, py, pw, ph);
+  const size_t n = static_cast<size_t>(pw) * ph;
+#else
   addressWindow(x, y, w, h);
+  const size_t n = static_cast<size_t>(w) * h;
+#endif
   spi_->beginTransaction(SPISettings(40000000, MSBFIRST, SPI_MODE0));
   digitalWrite(pins_.tftCs, LOW);
   digitalWrite(pins_.tftDc, HIGH);
-  const size_t n = static_cast<size_t>(w) * h;
   for (size_t i = 0; i < n; ++i) spi_->transfer16(color);
   digitalWrite(pins_.tftCs, HIGH);
   spi_->endTransaction();
@@ -304,7 +337,22 @@ void WardriverUI::text(int16_t x, int16_t y, const char* value, uint16_t fg,
           std::fill_n(row + ci * 6 * scale + col * scale, scale, fg);
     }
     if (stripY_ >= 0) std::copy_n(row, width, strip_ + (y + ry - stripY_) * kWidth + x);
-    else { addressWindow(x, y + ry, width, 1); pushPixels(row, width); }
+    else {
+#if defined(FIGLICIOUS_CYD28)
+      const int16_t py = (y + ry) * kPhysicalHeight / kHeight;
+      if (py == (y + ry + 1) * kPhysicalHeight / kHeight) continue;
+      const int16_t px = x * kPhysicalWidth / kWidth;
+      const int16_t pw = (x + width) * kPhysicalWidth / kWidth - px;
+      uint16_t scaledRow[320];
+      for (int16_t i = 0; i < pw; ++i) {
+        const int16_t source = std::max<int16_t>(0, std::min<int16_t>(width - 1, (px + i) * kWidth / kPhysicalWidth - x));
+        scaledRow[i] = row[source];
+      }
+      addressWindow(px, py, pw, 1); pushPixels(scaledRow, pw);
+#else
+      addressWindow(x, y + ry, width, 1); pushPixels(row, width);
+#endif
+    }
   }
 }
 
@@ -366,6 +414,24 @@ void WardriverUI::drawCyberPig(int16_t centerX, int16_t centerY, uint8_t scale) 
   block(25, 3, 1, 6, C_CYAN); block(24, 1, 3, 2, C_GOLD);
 }
 
+void WardriverUI::drawCyberFigNewton(int16_t centerX, int16_t centerY, uint8_t scale) {
+  const int16_t x = centerX - 15 * scale, y = centerY - 13 * scale;
+  const auto block = [&](int16_t px, int16_t py, int16_t w, int16_t h, uint16_t color) {
+    fillRect(x + px * scale, y + py * scale, w * scale, h * scale, color);
+  };
+  block(1, 4, 28, 20, C_CYAN);
+  block(2, 3, 26, 20, C_PINK);
+  block(3, 4, 24, 18, C_CRUST);
+  block(4, 11, 22, 8, C_FILL);
+  block(5, 12, 20, 6, C_PINK);
+  block(4, 5, 22, 5, C_AMBER);
+  block(4, 19, 22, 2, C_AMBER);
+  block(7, 7, 8, 1, C_CYAN); block(15, 7, 1, 3, C_CYAN);
+  block(19, 6, 5, 1, C_CYAN);
+  block(7, 14, 1, 1, C_GOLD); block(12, 16, 1, 1, C_GOLD);
+  block(18, 13, 1, 1, C_GOLD); block(22, 16, 1, 1, C_GOLD);
+}
+
 void WardriverUI::drawCyberBackdrop() {
   fillScreen(C_BG);
   for (int16_t y = 80; y < 278; y += 8) fillRect(0, y, 480, 1, C_PANEL_DARK);
@@ -382,10 +448,10 @@ void WardriverUI::drawLoading(const AppState& state, uint8_t completed) {
   drawCircle(240, 76, 52, C_LINE);
   drawLine(128, 76, 176, 76, C_CYAN); drawLine(304, 76, 352, 76, C_PINK);
   fillRect(128, 73, 3, 7, C_CYAN); fillRect(350, 73, 3, 7, C_PINK);
-  drawCyberPig(240, 76, 3);
-  textCenter(2, 132, 480, "PIG-LICIOUS", C_PINK, C_BG, 4);
-  textCenter(0, 130, 480, "PIG-LICIOUS", C_TEXT, C_BG, 4);
-  textCenter(0, 172, 480, "PIG-LICIOUS " PIG_VERSION " / PASSIVE", C_CYAN, C_BG);
+  drawCyberFigNewton(240, 76, 3);
+  textCenter(2, 132, 480, "FIGLICIOUS", C_PINK, C_BG, 4);
+  textCenter(0, 130, 480, "FIGLICIOUS", C_TEXT, C_BG, 4);
+  textCenter(0, 172, 480, "FIGLICIOUS " PIG_VERSION " / AUDIT", C_CYAN, C_BG);
   const char* names[] = {"DISPLAY", "MICRO SD", "GPS UART", "WIFI + BLE"};
   const char* status[] = {"READY", state.sdAvailable ? "READY" : "NO CARD",
                           state.gps.receiverDetected ? "ONLINE" : "LISTENING",
@@ -399,15 +465,15 @@ void WardriverUI::drawLoading(const AppState& state, uint8_t completed) {
   }
   fillRect(32, 263, 416, 4, C_LINE);
   fillRect(32, 263, completed * 104, 4, C_CYAN);
-  textCenter(0, 286, 480, completed == 4 ? "SNOUT ONLINE / READY TO HUNT" : "BOOTING THE NEON SWINE", C_MUTED, C_BG);
+  textCenter(0, 286, 480, completed == 4 ? "FIG ONLINE / READY TO SCAN" : "BOOTING FIGLICIOUS", C_MUTED, C_BG);
   dirty_ = true;
 }
 
 void WardriverUI::drawChrome(const AppState& state) {
   fillRect(0, 0, 480, 40, C_PANEL_DARK);
-  drawCyberPig(22, 20, 1);
-  text(48, 7, "PIG-LICIOUS", C_TEXT, C_PANEL_DARK, 2, 150);
-  text(49, 28, "PIG//SIGNAL OPS", C_PINK, C_PANEL_DARK, 1, 145);
+  drawCyberFigNewton(22, 20, 1);
+  text(48, 7, "FIGLICIOUS", C_TEXT, C_PANEL_DARK, 2, 150);
+  text(49, 28, "FIG//SIGNAL OPS", C_PINK, C_PANEL_DARK, 1, 145);
   const char* labels[] = {state.gps.hasFix ? "GPS FIX" : (state.gps.receiverDetected ? "GPS SEEK" : "GPS --"),
                          state.sdAvailable ? (state.logWriteFailed ? "SD ERR" : "SD OK") : "SD --"};
   for (uint8_t i = 0; i < 2; ++i) {
@@ -483,7 +549,7 @@ void WardriverUI::drawRadar(const AppState& state) {
     drawLine(104, 170, 104 + cosf(angle - 0.15f) * 73, 170 + sinf(angle - 0.15f) * 73, C_LINE);
     drawLine(104, 170, 104 + cosf(angle) * 74, 170 + sinf(angle) * 74, C_CYAN);
   }
-  drawCyberPig(104, 170, 1);
+  drawCyberFigNewton(104, 170, 1);
   for (uint8_t i = 0; i < state.contactCount; ++i) {
     const auto& c = state.contacts[i];
     int16_t x, y; radarPoint(c, x, y);
@@ -647,13 +713,13 @@ void WardriverUI::drawFiles(const AppState& state) {
 }
 
 void WardriverUI::drawSetup(const AppState& state) {
-  text(18, 85, "NEON SWINE / FIELD SETTINGS", C_CYAN, C_BG);
+  text(18, 85, "FIGLICIOUS / FIELD SETTINGS", C_CYAN, C_BG);
   button(12, 105, 456, 36, state.honorNomap ? "HONOR _NOMAP / _OPTOUT: ON" : "HONOR _NOMAP / _OPTOUT: OFF", C_CYAN, state.honorNomap);
   button(12, 149, 456, 36, "EXPORT GPS-TAGGED CACHE / WIGLE CSV", state.sdAvailable ? C_CYAN : C_MUTED);
-  button(12, 193, 456, 31, state.webEnabled ? "PIG-LICIOUS WEB WIFI: ON / TAP TO DISCONNECT" : "PIG-LICIOUS WEB WIFI: OFF / TAP TO CONNECT", C_PINK, state.webEnabled);
+  button(12, 193, 456, 31, state.webEnabled ? "FIGLICIOUS WEB WIFI: ON / TAP TO DISCONNECT" : "FIGLICIOUS WEB WIFI: OFF / TAP TO CONNECT", C_PINK, state.webEnabled);
   char line[80];
   text(18, 233, state.webProvisioning ? state.webSsid : state.webUrl[0] ? state.webUrl : state.webStatus, C_CYAN, C_BG, 1, 444);
-  snprintf(line, sizeof(line), "LOGIN BigPig / KEY %s", state.webProvisioning || state.headless ? "Figlicious-Setup" : state.webKey[0] ? state.webKey : "NOT INITIALIZED");
+  snprintf(line, sizeof(line), "DASHBOARD LOGIN FIG / PASSWORD SET");
   text(18, 250, line, C_MUTED, C_BG, 1, 444);
   text(18, 267, state.webProvisioning ? "SETUP: JOIN HOTSPOT / OPEN 192.168.4.1" : "TAP THE PIG FOR PIGOTCHI / LOCAL DATA ONLY", C_MUTED, C_BG, 1, 444);
 }
@@ -730,8 +796,9 @@ void WardriverUI::drawDetail(const AppState& state) {
     text(18, 160, line, C_MUTED, C_BG);
     snprintf(line, sizeof(line), "TARGET: %s", !strcmp(reconnectStation_, "FF:FF:FF:FF:FF:FF") ? "ALL CLIENTS ON THIS AP" : reconnectStation_);
     button(12, 176, 456, 26, line, C_AMBER);
-    button(12, 207, 456, 31, "OPEN PASSIVE RECOVERY WATCH", C_CYAN);
-    snprintf(line, sizeof(line), "TARGET FRAMES %lu / EAPOL %lu / PMKID %lu", (unsigned long)state.monitorFrames, (unsigned long)state.monitorEapol, (unsigned long)state.monitorPmkids);
+    button(12, 207, 456, 31, state.reconnectActive ? "STOP RECONNECT TEST" : !strcmp(reconnectStation_, "FF:FF:FF:FF:FF:FF") ? "AP-WIDE RECONNECT + CAPTURE" : "CLIENT RECONNECT + CAPTURE", C_CYAN, state.reconnectActive);
+    if (state.reconnectActive || state.reconnectAttempts) snprintf(line, sizeof(line), "TX %u / ACCEPTED %u / EAPOL %lu / PMKID %lu", state.reconnectAttempts, state.reconnectAccepted, (unsigned long)state.monitorEapol, (unsigned long)state.monitorPmkids);
+    else snprintf(line, sizeof(line), "TARGET FRAMES %lu / EAPOL %lu / PMKID %lu", (unsigned long)state.monitorFrames, (unsigned long)state.monitorEapol, (unsigned long)state.monitorPmkids);
     text(18, 249, line, C_CYAN, C_BG);
     if (state.pmkidProbeStation[0]) snprintf(line, sizeof(line), "TESTER %s / PROBE PMKIDS %lu", state.pmkidProbeStation, (unsigned long)state.pmkidProbeFinds);
     else snprintf(line, sizeof(line), "XIAO %s / M1 %lu M2 %lu M3 %lu M4 %lu", state.observerMac, (unsigned long)state.monitorKeyFrames[0], (unsigned long)state.monitorKeyFrames[1], (unsigned long)state.monitorKeyFrames[2], (unsigned long)state.monitorKeyFrames[3]);
@@ -769,9 +836,9 @@ void WardriverUI::drawDetail(const AppState& state) {
 
 void WardriverUI::drawLabGate(const AppState& state) {
   // Preserve the existing first-run acknowledgement and saved preference.
-  textCenter(0, 20, 480, "PIG-LICIOUS", C_TEXT, C_BG, 3);
-  drawCyberPig(240, 88, 2);
-  textCenter(0, 128, 480, "AUTHORIZED LAB / PIG SIGNAL OPS", C_PINK, C_BG);
+  textCenter(0, 20, 480, "FIGLICIOUS", C_TEXT, C_BG, 3);
+  drawCyberFigNewton(240, 88, 2);
+  textCenter(0, 128, 480, "AUTHORIZED LAB / FIG SIGNAL OPS", C_PINK, C_BG);
   button(18, 160, 444, 50, state.labCheckboxChecked ? "[X] LAB / AUTHORIZED USE CONFIRMED" : "[ ] I CONFIRM LAB / AUTHORIZED USE", C_CYAN, state.labCheckboxChecked);
   textCenter(18, 142, 444, "USE ONLY IN A LAB OR ON SYSTEMS YOU MAY ASSESS", C_MUTED, C_BG);
   button(130, 245, 220, 42, "CONFIRM AND CONTINUE", state.labCheckboxChecked ? C_CYAN : C_MUTED, state.labCheckboxChecked);
@@ -805,8 +872,19 @@ bool WardriverUI::draw(const AppState& state, bool force) {
   if (!force && !dirty_ && frameMs_ - lastDrawMs_ < 250) return false;
   for (stripY_ = 0; stripY_ < kHeight; stripY_ += 16) {
     drawFrame(state);
+#if defined(FIGLICIOUS_CYD28)
+    const int16_t py = stripY_ * kPhysicalHeight / kHeight;
+    for (int16_t row = 0; row < 12; ++row) {
+      const int16_t sourceRow = (py + row) * kHeight / kPhysicalHeight - stripY_;
+      for (int16_t col = 0; col < kPhysicalWidth; ++col)
+        scaled_[row * kPhysicalWidth + col] = strip_[sourceRow * kWidth + col * kWidth / kPhysicalWidth];
+    }
+    addressWindow(0, py, kPhysicalWidth, 12);
+    pushPixels(scaled_, kPhysicalWidth * 12);
+#else
     addressWindow(0, stripY_, kWidth, 16);
     pushPixels(strip_, kWidth * 16);
+#endif
     yield();
   }
   stripY_ = -1;
@@ -875,7 +953,7 @@ UiAction WardriverUI::handleTouch(uint16_t x, uint16_t y, uint32_t heldMs, const
         return UiAction::MonitorSelectedWifi;
       }
       if (reconnectPanel_ && y >= 207 && y < 238) {
-        reconnectPanel_ = false; tattlePanel_ = true;
+        return UiAction::SendReconnectHandshake;
       }
       if (!reconnectPanel_ && !foxhunting_ && y >= 241 && y < 272) return state.captureChannel ? UiAction::ResumeChannelScan : UiAction::HoldWifiChannel;
     }

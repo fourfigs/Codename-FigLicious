@@ -163,6 +163,7 @@ struct AppState {
   uint8_t reconnectAccepted = 0;
   uint8_t reconnectAttempts = 0;
   bool reconnectCollectHandshake = false;
+  char reconnectLogPath[40] = {}, reconnectOutcome[64] = {};
   bool pmkidProbeActive = false;
   char pmkidProbeStation[18] = {};
   uint32_t pmkidProbeFinds = 0;
