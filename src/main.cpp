@@ -18,6 +18,7 @@
 #if defined(FIGLICIOUS_CYD28_2USB)
 #include <esp_bt.h>
 #include <esp32-hal-bt.h>
+#include "cyd_ble_observations.h"
 #endif
 #if defined(FIGLICIOUS_CYD28)
 #include "xpt2046_bitbang.h"
@@ -102,6 +103,16 @@ char nmeaLine[128] = {};
 size_t nmeaLength = 0;
 bool wifiScanPending = false;
 std::atomic<bool> bleResultsReady{false};
+#if defined(FIGLICIOUS_CYD28_2USB)
+CydBleObservations cydBleObservations;
+class CydBleCallbacks : public BLEAdvertisedDeviceCallbacks {
+  void onResult(BLEAdvertisedDevice device) override {
+    BLEAddress address = device.getAddress();
+    cydBleObservations.observe(address.getNative(), device.getRSSI(), device.getPayload(), device.getPayloadLength());
+  }
+};
+CydBleCallbacks cydBleCallbacks;
+#endif
 uint32_t bleStartedMs = 0;
 uint32_t lastFixForTrip = 0;
 uint32_t tripAnchorMs = 0;
@@ -669,6 +680,9 @@ void startBleScan() {
   if (app.bluetoothEnabled) return;
 #endif
   bleResultsReady.store(false);
+#if defined(FIGLICIOUS_CYD28_2USB)
+  cydBleObservations.clear();
+#endif
   app.bleScanInProgress = true;
   bleStartedMs = millis();
   app.bleScanFailed = !bleScan->start(kBleScanSeconds, [](BLEScanResults) {
@@ -688,6 +702,21 @@ void pollBleScan() {
     }
     return;
   }
+#if defined(FIGLICIOUS_CYD28_2USB)
+  if (app.scanningEnabled) for (size_t i = 0; i < cydBleObservations.size(); ++i) {
+    const auto& device = cydBleObservations[i];
+    char address[18];
+    snprintf(address, sizeof(address), "%02x:%02x:%02x:%02x:%02x:%02x",
+             device.address[0], device.address[1], device.address[2],
+             device.address[3], device.address[4], device.address[5]);
+    const int index = upsertContact(ContactProtocol::Ble, device.name, address, device.rssi, 0, WifiSecurity::Unknown);
+    if (index >= 0) appendObservation(app.contacts[index]);
+    pollGps();
+  }
+  if (cydBleObservations.dropped())
+    Serial.printf("BLE scan capacity reached; %lu advertisements omitted\n",
+                  static_cast<unsigned long>(cydBleObservations.dropped()));
+#else
   BLEScanResults* results = bleScan->getResults();
   if (results && app.scanningEnabled) for (int i = 0; i < results->getCount(); ++i) {
     auto device = results->getDevice(i);
@@ -696,6 +725,7 @@ void pollBleScan() {
     if (index >= 0) appendObservation(app.contacts[index]);
     pollGps();
   }
+#endif
   bleScan->clearResults();
   app.bleScanInProgress = false;
   lastScanRequest = millis();
@@ -902,6 +932,10 @@ void initializeRadios() {
   }
   bleScan = BLEDevice::getScan();
   if (bleScan) {
+#if defined(FIGLICIOUS_CYD28_2USB)
+    // Bluedroid retains every result unless duplicates are requested.
+    bleScan->setAdvertisedDeviceCallbacks(&cydBleCallbacks, true, false);
+#endif
     bleScan->setActiveScan(false);
     bleScan->setInterval(160);
     bleScan->setWindow(80);

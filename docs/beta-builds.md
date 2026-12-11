@@ -18,6 +18,8 @@ SPI and GPIO mapping, ST7789 panel, 16 MB flash and 8 MB PSRAM.
 
 Run `pio run -e cyd28 -e nm-c5-cyd` to build the two 2.8 Newtons targets.
 The 320×240 displays use native-resolution small text to preserve glyph strokes.
+The two-USB CYD bounds each Bluetooth scan to 32 distinct devices to limit heap
+use; additional advertisements are reported as omitted over USB serial.
 GPS is detected from
 received NMEA and remains optional. Without a GPS receiver the device keeps
 running and records observations without location. An absent SD card also leaves

@@ -277,6 +277,7 @@ void WardriverUI::drawRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t 
 }
 
 void WardriverUI::drawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint16_t color) {
+  if (stripY_ >= 0 && (std::max(y0, y1) < stripY_ || std::min(y0, y1) >= stripY_ + kStripHeight)) return;
   const int16_t dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
   const int16_t dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
   int16_t err = dx + dy;
@@ -290,6 +291,7 @@ void WardriverUI::drawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint1
 }
 
 void WardriverUI::drawCircle(int16_t cx, int16_t cy, int16_t r, uint16_t color) {
+  if (stripY_ >= 0 && (cy + r < stripY_ || cy - r >= stripY_ + kStripHeight)) return;
   int16_t x = r, y = 0, err = 0;
   while (x >= y) {
     fillRect(cx + x, cy + y, 1, 1, color); fillRect(cx + y, cy + x, 1, 1, color);
@@ -625,10 +627,9 @@ void WardriverUI::drawRadar(const AppState& state) {
   }
   drawCyberFigNewton(104, 170, 1);
   for (uint8_t i = 0; i < state.contactCount; ++i) {
-    const auto& c = state.contacts[i];
-    int16_t x, y; radarPoint(c, x, y);
-    const uint16_t color = frameMs_ - c.lastSeenMs > kLiveMs ? C_MUTED : networkColor(c);
-    drawCircle(x, y, 5, C_LINE); fillCircle(x, y, 2, color);
+    const auto& point = radarPoints_[i];
+    if (stripY_ >= 0 && (point.y + 5 < stripY_ || point.y - 5 >= stripY_ + kStripHeight)) continue;
+    drawCircle(point.x, point.y, 5, C_LINE); fillCircle(point.x, point.y, 2, point.color);
   }
   textCenter(14, 252, 180, "SIGNAL / NO BEARING", C_MUTED, C_BG);
 }
@@ -647,7 +648,7 @@ void WardriverUI::drawList(const AppState& state, bool compact) {
   const int16_t x = compact ? 208 : 12;
   const int16_t w = compact ? 260 : 456;
   const uint8_t perPage = compact ? 3 : 4;
-  uint8_t ids[kMaxContacts]; const uint8_t count = sortedContacts(state, ids);
+  const uint8_t count = sortedCount_;
   const uint8_t pages = std::max<int>(1, (count + perPage - 1) / perPage);
   const uint8_t page = std::min<int>(contactPage_, pages - 1);
   char line[80];
@@ -660,7 +661,7 @@ void WardriverUI::drawList(const AppState& state, bool compact) {
     if (state.wifiScanFailed || state.bleScanFailed) text(x + 14, 181, "RADIO SCAN ERROR / RETRYING", C_AMBER, C_BG, 1, w - 20);
   }
   for (uint8_t row = 0; row < perPage && page * perPage + row < count; ++row) {
-    const auto& c = state.contacts[ids[page * perPage + row]];
+    const auto& c = state.contacts[sortedIds_[page * perPage + row]];
     const int16_t y = 100 + row * (compact ? 46 : 35);
     const int16_t h = compact ? 42 : 31;
     const uint16_t color = networkColor(c);
@@ -669,8 +670,25 @@ void WardriverUI::drawList(const AppState& state, bool compact) {
     const bool revealed = c.hiddenSsid && c.ssidResolved && strcasecmp(c.name, c.address);
     const char* name = c.hiddenSsid && !revealed ? c.address : c.name[0] ? c.name : "UNNAMED";
     if (c.starred) text(x + 9, y + 6, "*", C_GOLD, C_PANEL);
-    text(x + (c.starred ? 18 : 10), y + 6, name, revealed ? C_VIOLET : C_TEXT, C_PANEL, 1, w - (c.starred ? 94 : 86));
-    if (revealed) text(x + (c.starred ? 19 : 11), y + 6, name, C_VIOLET, C_PANEL, 1, w - (c.starred ? 95 : 87));
+    const int16_t nameWidth = w - (c.starred ? 94 : 86);
+    uint8_t nameScale = 1;
+    char shortenedName[34];
+#if defined(FIGLICIOUS_CYD28) || defined(FIGLICIOUS_NM_C5_CYD)
+    if (compact && c.protocol == ContactProtocol::Wifi && !c.isClient && !(c.hiddenSsid && !revealed)) {
+      nameScale = 2;
+      const size_t maxChars = nameWidth / (6 * nameScale);
+      if (strlen(name) > maxChars && maxChars >= 4) {
+        memcpy(shortenedName, name, maxChars - 3);
+        memcpy(shortenedName + maxChars - 3, "...", 4);
+        name = shortenedName;
+      }
+    }
+#else
+    (void)shortenedName;
+#endif
+    const int16_t nameY = y + (nameScale == 2 ? 4 : 6);
+    text(x + (c.starred ? 18 : 10), nameY, name, revealed ? C_VIOLET : C_TEXT, C_PANEL, nameScale, nameWidth);
+    if (revealed && nameScale == 1) text(x + (c.starred ? 19 : 11), nameY, name, C_VIOLET, C_PANEL, nameScale, nameWidth - 1);
     snprintf(line, sizeof(line), "%d", c.rssiDbm);
     text(x + w - 40, y + 6, line, color, C_PANEL, 1, 34);
     const bool stale = frameMs_ - c.lastSeenMs > kLiveMs;
@@ -686,10 +704,10 @@ void WardriverUI::drawList(const AppState& state, bool compact) {
                (unsigned long long)((c.advertisedTsfUs / 60000000ULL) % 60),
                (unsigned long long)((c.advertisedTsfUs / 1000000ULL) % 60));
     }
-    text(x + 10, y + 21, line, c.protocol == ContactProtocol::Wifi && !c.isClient ? color : C_MUTED, C_PANEL, 1, w - 18);
+    text(x + 10, y + (nameScale == 2 ? 22 : 21), line, c.protocol == ContactProtocol::Wifi && !c.isClient ? color : C_MUTED, C_PANEL, 1, w - 18);
     if (compact && hasTimer) {
       snprintf(line, sizeof(line), "TSF AGE %lluH %02lluM %02lluS", (unsigned long long)(c.advertisedTsfUs / 3600000000ULL), (unsigned long long)((c.advertisedTsfUs / 60000000ULL) % 60), (unsigned long long)((c.advertisedTsfUs / 1000000ULL) % 60));
-      text(x + 10, y + 33, line, C_MUTED, C_PANEL, 1, w - 18);
+      text(x + 10, y + (nameScale == 2 ? 34 : 33), line, C_MUTED, C_PANEL, 1, w - 18);
     }
   }
   char label[24]; snprintf(label, sizeof(label), "%u / %u", page + 1, pages);
@@ -973,6 +991,14 @@ bool WardriverUI::draw(const AppState& state, bool force) {
   if (!spi_) return false;
   frameMs_ = millis();
   if (!force && !dirty_ && frameMs_ - lastDrawMs_ < 250) return false;
+  if (state.labAcknowledged && !petPanel_ && !detail_) {
+    if (tab_ == Tab::Hunt || tab_ == Tab::List) sortedCount_ = sortedContacts(state, sortedIds_);
+    if (tab_ == Tab::Hunt) for (uint8_t i = 0; i < state.contactCount && i < kMaxContacts; ++i) {
+      const auto& contact = state.contacts[i];
+      radarPoint(contact, radarPoints_[i].x, radarPoints_[i].y);
+      radarPoints_[i].color = frameMs_ - contact.lastSeenMs > kLiveMs ? C_MUTED : networkColor(contact);
+    }
+  }
   for (stripY_ = 0; stripY_ < kHeight; stripY_ += kStripHeight) {
     drawFrame(state);
 #if defined(FIGLICIOUS_CYD28) || defined(FIGLICIOUS_NM_C5_CYD)
@@ -981,10 +1007,10 @@ bool WardriverUI::draw(const AppState& state, bool force) {
     for (int16_t row = 0; row < scaledHeight; ++row) {
       const int16_t sourceRow = (py + row) * kHeight / kPhysicalHeight - stripY_;
       for (int16_t col = 0; col < kPhysicalWidth; ++col)
-        scaled_[row * kPhysicalWidth + col] = strip_[sourceRow * kWidth + col * kWidth / kPhysicalWidth];
+        strip_[row * kPhysicalWidth + col] = strip_[sourceRow * kWidth + col * kWidth / kPhysicalWidth];
     }
     addressWindow(0, py, kPhysicalWidth, scaledHeight);
-    pushPixels(scaled_, kPhysicalWidth * scaledHeight);
+    pushPixels(strip_, kPhysicalWidth * scaledHeight);
 #else
     addressWindow(0, stripY_, kWidth, kStripHeight);
     pushPixels(strip_, kWidth * kStripHeight);

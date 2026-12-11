@@ -43,9 +43,11 @@ class WardriverUI {
   bool dirty_ = true;
   uint32_t lastDrawMs_ = 0;
   uint32_t frameMs_ = 0;
+  struct RadarPoint { int16_t x, y; uint16_t color; };
+  RadarPoint radarPoints_[kMaxContacts] = {};
+  uint8_t sortedIds_[kMaxContacts] = {}, sortedCount_ = 0;
 #if defined(FIGLICIOUS_CYD28) || defined(FIGLICIOUS_NM_C5_CYD)
   static constexpr int16_t kStripHeight = 4;
-  uint16_t scaled_[320 * 3] = {};
 #else
   static constexpr int16_t kStripHeight = 16;
 #endif

@@ -68,7 +68,28 @@ int main() {
     for (int x = 0; x < 5; ++x)
       assert(spi.pixels[(7 + y) * 480 + 202 + x] ==
              ((static_cast<uint8_t>(s[x]) & (1U << y)) ? foreground : background));
-  puts("CYD UI: full native-resolution glyphs and scaled strip bounds passed");
+  app.scanningEnabled = true;
+  app.contactCount = kMaxContacts;
+  for (uint8_t i = 0; i < app.contactCount; ++i) {
+    auto& contact = app.contacts[i];
+    snprintf(contact.address, sizeof(contact.address), "02:00:00:00:00:%02X", i);
+    snprintf(contact.name, sizeof(contact.name), "TEST %u", i);
+    contact.rssiDbm = -30 - i / 2;
+    contact.lastSeenMs = hostMillis;
+  }
+  const size_t before = spi.writes;
+  assert(ui.draw(app, true) && spi.writes - before == 320 * 240);
+  assert(ui.sortedCount_ == kMaxContacts);
+  assert(ui.radarPoints_[0].x != 0 && ui.radarPoints_[99].y != 0);
+  const char* t = ui.glyph('T');
+  constexpr uint16_t panel = ((28 & 0xf8) << 8) | ((17 & 0xfc) << 3) | (46 >> 3);
+  for (int py = 78; py < 88; ++py) for (int px = 146; px < 152; ++px) {
+    const int glyphX = (px * 480 / 320 - 218) / 2;
+    const int glyphY = (py * 320 / 240 - 104) / 2;
+    assert(spi.pixels[py * 480 + px] ==
+           ((static_cast<uint8_t>(t[glyphX]) & (1U << glyphY)) ? foreground : panel));
+  }
+  puts("CYD UI: native glyphs, strip bounds, and full radar cache passed");
 }
 #else
 int main() {
