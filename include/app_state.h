@@ -9,6 +9,7 @@ constexpr uint8_t kMaxSdEntries = 16;
 
 enum class ContactProtocol : uint8_t { Wifi = 0, Ble = 1 };
 enum class WifiSecurity : uint8_t { Unknown = 0, Open, Wep, Wpa, Wpa2, Wpa3, Enterprise };
+enum class ReconnectScope : uint8_t { Channel = 0, Ap = 1, Client = 2 };
 
 struct ContactObservation {
   ContactProtocol protocol = ContactProtocol::Wifi;
@@ -37,6 +38,8 @@ struct ContactObservation {
   double longitude = 0.0;
   uint32_t encounters = 0, sessions = 0, locations = 0;
   bool trusted = false, review = false;
+  bool starred = false, ouiWatched = false, pmkidObserved = false, fullHandshakeObserved = false;
+  uint8_t handshakeMask = 0;
 };
 
 struct GpsState {
@@ -159,6 +162,7 @@ struct AppState {
   char reconnectSsid[33] = {};
   char reconnectBssid[18] = {};
   char reconnectStation[18] = {};  // broadcast is FF:FF:FF:FF:FF:FF
+  ReconnectScope reconnectScope = ReconnectScope::Ap;
   uint8_t reconnectChannel = 0;
   uint8_t reconnectAccepted = 0;
   uint8_t reconnectAttempts = 0;
@@ -171,6 +175,8 @@ struct AppState {
   char monitorSsid[33] = {};
   char monitorBssid[18] = {};
   char monitorStation[18] = {};
+  ReconnectScope monitorScope = ReconnectScope::Ap;
+  char watchedOuis[128] = {};
   uint32_t monitorSession = 0;
   uint32_t monitorFrames = 0;
   uint32_t monitorEapol = 0;

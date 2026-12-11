@@ -3,8 +3,17 @@
 #include <Arduino.h>
 
 struct BoardPins {
-#if defined(FIGLICIOUS_CYD28)
-  // ESP32-2432S028R. GPIO35 is input-only.
+#if defined(FIGLICIOUS_NM_C5_CYD)
+  // NM-CYD-C5: TFT, XPT2046 and microSD share SPI2.
+  int8_t spiSck = 6, spiMiso = 2, spiMosi = 7;
+  int8_t tftCs = 23, tftDc = 24, tftReset = -1, tftBacklight = 25;
+  int8_t touchCs = 1, touchIrq = -1;
+  int8_t touchSck = -1, touchMiso = -1, touchMosi = -1;
+  int8_t sdCs = 10, sdSck = 6, sdMiso = 2, sdMosi = 7;
+  int8_t gpsRx = 5, gpsTx = -1;
+  int8_t nrfCe = -1, nrfCsn = -1, ccCs = -1;
+#elif defined(FIGLICIOUS_CYD28)
+  // ESP32-2432S028. GPIO35 is input-only.
   int8_t spiSck = 14, spiMiso = 12, spiMosi = 13;
   int8_t tftCs = 15, tftDc = 2, tftReset = -1, tftBacklight = 21;
   int8_t touchCs = 33, touchIrq = 36;

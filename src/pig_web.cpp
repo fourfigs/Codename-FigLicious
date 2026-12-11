@@ -10,6 +10,7 @@
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
+#include "network_marks.h"
 #include <SD.h>
 #include <esp_wifi.h>
 #include <stdlib.h>
@@ -94,6 +95,8 @@ String device(const ContactObservation& entry) {
   out += ",\"apTimerAgeMs\":" + (entry.apTimerSeen ? String(uint32_t(millis() - entry.tsfObservedMs)) : String("null"));
   out += ",\"ageMs\":" + String(uint32_t(millis() - entry.lastSeenMs)) + ",\"encounters\":" + String(entry.encounters) + ",\"sessions\":" + String(entry.sessions) + ",\"locations\":" + String(entry.locations);
   out += ",\"trusted\":" + String(entry.trusted ? "true" : "false") + ",\"review\":" + (entry.review ? "true" : "false");
+  out += ",\"starred\":" + String(entry.starred ? "true" : "false") + ",\"ouiWatched\":" + (entry.ouiWatched ? "true" : "false");
+  out += ",\"handshakeMask\":" + String(entry.handshakeMask) + ",\"fullHandshake\":" + (entry.fullHandshakeObserved ? "true" : "false") + ",\"pmkid\":" + (entry.pmkidObserved ? "true" : "false");
   out += ",\"location\":" + location(entry.hasLocation, entry.latitude, entry.longitude) + '}'; return out;
 }
 String savedDevice(const SightingRecord& record) {
@@ -138,6 +141,7 @@ void snapshot() {
   out += ",\"uptimeMs\":" + String(millis()) + ",\"channelAgeMs\":" + String(uint32_t(millis() - state->lastRxMs)) + ",\"observer\":" + quote(state->observerMac);
   out += ",\"frames\":" + String(state->capturedFrames) + ",\"drops\":" + String(state->captureDropped) + ",\"eapol\":" + String(state->captureEapol) + ",\"pmkids\":" + String(state->capturePmkids);
   out += ",\"known\":" + String(state->knownDevices) + ",\"repeat\":" + String(state->repeatDevices) + ",\"review\":" + String(state->reviewDevices);
+  out += ",\"watchedOuis\":" + quote(state->watchedOuis);
   out += ",\"historyLoading\":" + String(state->historyLoading ? "true" : "false") + ",\"historyError\":" + (state->historyWriteFailed ? "true" : "false") + ",\"historyFull\":" + (state->historyFull ? "true" : "false") + ",\"captureError\":" + (state->captureWriteFailed ? "true" : "false");
   out += ",\"gps\":{\"fix\":" + String(state->gps.hasFix ? "true" : "false") + ",\"lat\":" + String(state->gps.latitude, 7) + ",\"lon\":" + String(state->gps.longitude, 7) + '}';
   out += ",\"pig\":{\"mood\":" + quote(state->pigMood) + ",\"message\":" + quote(state->pigMessage) + ",\"level\":" + String(state->pigLevel) + '}';
@@ -196,6 +200,58 @@ void trust() {
   if (!validMac(address) || (type != "ap" && type != "client" && type != "ble") || (value != "0" && value != "1")) { server.send(400, "text/plain", "Invalid device identity"); return; }
   const auto kind = type == "ble" ? DeviceKind::Ble : type == "client" ? DeviceKind::WifiClient : DeviceKind::WifiAp;
   if (!SightingHistory::setTrusted(*state, kind, address.c_str(), value == "1")) { server.send(409, "text/plain", "Could not persist trusted status; check SD history"); return; }
+  server.send(200, "application/json", "{\"ok\":true}");
+}
+void favorite() {
+  if (!auth(true)) return;
+  const String address = server.arg("address"), value = server.arg("starred");
+  char key[14];
+  if (!validMac(address) || !favoriteKey(address.c_str(), key) || (value != "0" && value != "1")) {
+    server.send(400, "text/plain", "Invalid AP identity or favorite state"); return;
+  }
+  Preferences marks;
+  if (!marks.begin("fig-marks", false) || marks.putBool(key, value == "1") != 1) {
+    marks.end(); server.send(500, "text/plain", "Could not save favorite"); return;
+  }
+  marks.end();
+  for (uint8_t i = 0; i < state->contactCount; ++i)
+    if (state->contacts[i].protocol == ContactProtocol::Wifi && !state->contacts[i].isClient &&
+        !strcasecmp(state->contacts[i].address, address.c_str())) state->contacts[i].starred = value == "1";
+  server.send(200, "application/json", "{\"ok\":true}");
+}
+void watchlist() {
+  if (!auth(true)) return;
+  const String input = server.arg("ouis");
+  if (input.length() > 160) { server.send(400, "text/plain", "OUI list is too long"); return; }
+  String normalized, token;
+  auto appendToken = [&]() -> bool {
+    if (!token.length()) return true;
+    if (token.length() != 6 || normalized.length() + token.length() + 1 >= sizeof(state->watchedOuis)) return false;
+    if (normalized.length()) normalized += ',';
+    normalized += token; token = ""; return true;
+  };
+  for (unsigned i = 0; i <= input.length(); ++i) {
+    const char c = i == input.length() ? ',' : input[i];
+    if (c == ':' || c == '-') continue;
+    if (c == ',' || isspace(static_cast<unsigned char>(c))) {
+      if (!appendToken()) { server.send(400, "text/plain", "Use six hex digits per OUI"); return; }
+    } else if (isxdigit(static_cast<unsigned char>(c)) && token.length() < 6) token += char(toupper(c));
+    else { server.send(400, "text/plain", "Use six hex digits per OUI"); return; }
+  }
+  Preferences marks;
+  if (!marks.begin("fig-marks", false)) {
+    server.send(500, "text/plain", "Could not open OUI list storage"); return;
+  }
+  const bool saved = normalized.length() ? marks.putString("ouis", normalized) == normalized.length() :
+                                         (!marks.isKey("ouis") || marks.remove("ouis"));
+  if (!saved) {
+    marks.end(); server.send(500, "text/plain", "Could not save OUI list"); return;
+  }
+  marks.end();
+  strlcpy(state->watchedOuis, normalized.c_str(), sizeof(state->watchedOuis));
+  for (uint8_t i = 0; i < state->contactCount; ++i)
+    state->contacts[i].ouiWatched = state->contacts[i].protocol == ContactProtocol::Wifi && !state->contacts[i].isClient &&
+        watchedOui(state->contacts[i].address, state->watchedOuis);
   server.send(200, "application/json", "{\"ok\":true}");
 }
 void scan() {
@@ -301,6 +357,7 @@ void begin(AppState& app, void (*action)(UiAction)) {
   server.on("/api/state", HTTP_GET, snapshot); server.on("/api/history", HTTP_GET, history);
   server.on("/api/tattle/start", HTTP_POST, tattleStart); server.on("/api/tattle/cancel", HTTP_POST, tattleCancel); server.on("/api/clients", HTTP_GET, clients);
   server.on("/api/trust", HTTP_POST, trust); server.on("/api/scan", HTTP_POST, scan); server.on("/api/wifi", HTTP_POST, configure);
+  server.on("/api/favorite", HTTP_POST, favorite); server.on("/api/watchlist", HTTP_POST, watchlist);
   server.on("/api/lab/confirm", HTTP_POST, confirmLab);
   server.on("/api/files", HTTP_GET, files); server.on("/api/file", HTTP_GET, download);
   server.onNotFound([] { if (auth()) server.send(404, "text/plain", "Not found"); });

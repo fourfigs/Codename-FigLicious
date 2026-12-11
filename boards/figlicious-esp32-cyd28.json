@@ -10,7 +10,7 @@
   },
   "connectivity": ["wifi", "bluetooth"],
   "frameworks": ["arduino"],
-  "name": "FIGlicious 2.8 Newtons (ESP32-2432S028R)",
+  "name": "FIGlicious 2.8 Newtons (ESP32-2432S028)",
   "upload": {
     "flash_size": "4MB",
     "maximum_ram_size": 327680,

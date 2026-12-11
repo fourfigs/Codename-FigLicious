@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "fig_newton_asset.h"
 #include "version.h"
 
 #include <algorithm>
@@ -10,7 +11,7 @@
 namespace {
 constexpr int16_t kWidth = 480;
 constexpr int16_t kHeight = 320;
-#if defined(FIGLICIOUS_CYD28)
+#if defined(FIGLICIOUS_CYD28) || defined(FIGLICIOUS_NM_C5_CYD)
 constexpr int16_t kPhysicalWidth = 320, kPhysicalHeight = 240;
 #else
 constexpr int16_t kPhysicalWidth = kWidth, kPhysicalHeight = kHeight;
@@ -23,6 +24,8 @@ constexpr uint16_t C_LINE = rgb(71, 36, 92);
 constexpr uint16_t C_CYAN = rgb(46, 245, 232);
 constexpr uint16_t C_GOLD = rgb(218, 252, 65);
 constexpr uint16_t C_PINK = rgb(255, 58, 191);
+constexpr uint16_t C_VIOLET = rgb(179, 126, 255);
+constexpr uint16_t C_BLUE = rgb(75, 181, 255);
 constexpr uint16_t C_GREEN = rgb(177, 255, 99);
 constexpr uint16_t C_AMBER = rgb(255, 189, 80);
 constexpr uint16_t C_RED = rgb(255, 83, 113);
@@ -30,12 +33,32 @@ constexpr uint16_t C_TEXT = rgb(245, 233, 255);
 constexpr uint16_t C_MUTED = rgb(171, 151, 190);
 constexpr uint16_t C_PIG = rgb(168, 69, 137);
 constexpr uint16_t C_SNOUT = rgb(255, 141, 202);
-constexpr uint16_t C_CRUST = rgb(230, 151, 75);
-constexpr uint16_t C_FILL = rgb(112, 8, 67);
 constexpr uint16_t C_DARK = 0x0000;
 constexpr int16_t kDockY = 278;
 constexpr uint32_t kLiveMs = 30000;
 const char* const kTabLabels[] = {"HUNT", "TARGETS", "GPS", "GUARD", "CAPTURE", "SETUP"};
+
+uint16_t networkColor(const ContactObservation& c) {
+  if (c.protocol != ContactProtocol::Wifi || c.isClient) return c.isClient ? C_GOLD : C_PINK;
+  if (c.fullHandshakeObserved && c.pmkidObserved) return C_VIOLET;
+  if (c.fullHandshakeObserved) return C_GREEN;
+  if (c.pmkidObserved && c.handshakeMask) return C_VIOLET;
+  if (c.pmkidObserved) return C_PINK;
+  if (c.handshakeMask) return C_BLUE;
+  if (c.ouiWatched) return C_AMBER;
+  if (c.starred) return C_GOLD;
+  return C_CYAN;
+}
+const char* networkEvidence(const ContactObservation& c) {
+  if (c.fullHandshakeObserved && c.pmkidObserved) return "PMKID + FULL";
+  if (c.fullHandshakeObserved) return "FULL HANDSHAKE";
+  if (c.pmkidObserved && c.handshakeMask) return "PMKID + PARTIAL";
+  if (c.pmkidObserved) return "PMKID";
+  if (c.handshakeMask) return "PARTIAL HANDSHAKE";
+  if (c.ouiWatched) return "OUI WATCH";
+  if (c.starred) return "FAVORITE";
+  return "OBSERVED";
+}
 }  // namespace
 
 bool WardriverUI::begin(SPIClass& spi, const BoardPins& pins) {
@@ -58,7 +81,7 @@ bool WardriverUI::begin(SPIClass& spi, const BoardPins& pins) {
 
   // The shared bus is initialized once here; touch, SD, and radios can reuse it.
   spi_->begin(pins_.spiSck, pins_.spiMiso, pins_.spiMosi, -1);
-#if defined(FIGLICIOUS_CYD28_2USB)
+#if defined(FIGLICIOUS_CYD28_2USB) || defined(FIGLICIOUS_NM_C5_CYD)
   // This board profile uses a write-only ST7789 interface.
   displayDetected_ = true;
 #elif defined(FIGLICIOUS_FORCE_DISPLAY)
@@ -77,7 +100,7 @@ bool WardriverUI::begin(SPIClass& spi, const BoardPins& pins) {
     const uint8_t low = spi_->transfer(0);
     digitalWrite(pins_.tftCs, HIGH);
     spi_->endTransaction();
-#if defined(FIGLICIOUS_CYD28)
+#if defined(FIGLICIOUS_CYD28) || defined(FIGLICIOUS_NM_C5_CYD)
     displayDetected_ = high == 0x93 && (low == 0x41 || low == 0x42);
 #else
     displayDetected_ = high == 0x77 && low == 0x96;
@@ -127,7 +150,7 @@ void WardriverUI::commandData(uint8_t cmd, const uint8_t* bytes, size_t count) {
 }
 
 void WardriverUI::initDisplay() {
-#if defined(FIGLICIOUS_CYD28_2USB)
+#if defined(FIGLICIOUS_CYD28_2USB) || defined(FIGLICIOUS_NM_C5_CYD)
   command(0x01);
   delay(150);
   command(0x11);
@@ -227,7 +250,7 @@ void WardriverUI::fillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t 
       std::fill_n(strip_ + (row - stripY_) * kWidth + x, w, color);
     return;
   }
-#if defined(FIGLICIOUS_CYD28)
+#if defined(FIGLICIOUS_CYD28) || defined(FIGLICIOUS_NM_C5_CYD)
   const int16_t px = x * kPhysicalWidth / kWidth;
   const int16_t py = y * kPhysicalHeight / kHeight;
   const int16_t pw = ((x + w) * kPhysicalWidth + kWidth - 1) / kWidth - px;
@@ -340,6 +363,37 @@ void WardriverUI::text(int16_t x, int16_t y, const char* value, uint16_t fg,
   if (!value || !scale || x < 0 || y < 0 || x >= kWidth) return;
   maxWidth = std::min<int16_t>(maxWidth, kWidth - x);
   if (maxWidth <= 0) return;
+#if defined(FIGLICIOUS_CYD28) || defined(FIGLICIOUS_NM_C5_CYD)
+  if (scale == 1) {
+    const int16_t px = x * kPhysicalWidth / kWidth;
+    const int16_t py = y * kPhysicalHeight / kHeight;
+    const int16_t available = (x + maxWidth) * kPhysicalWidth / kWidth - px;
+    const size_t length = strlen(value);
+    const size_t chars = std::min<size_t>(length, available / 6);
+    const int16_t width = chars * 6;
+    if (!width) return;
+    uint16_t row[kPhysicalWidth];
+    for (int16_t ry = 0; ry < 7 && py + ry < kPhysicalHeight; ++ry) {
+      const int16_t sourceY = (py + ry) * kHeight / kPhysicalHeight;
+      if (stripY_ >= 0 && (sourceY < stripY_ || sourceY >= stripY_ + kStripHeight)) continue;
+      std::fill_n(row, width, bg);
+      for (size_t ci = 0; ci < chars; ++ci) {
+        const char ch = length > chars && chars >= 4 && ci >= chars - 3 ? '.' : value[ci];
+        const char* g = glyph(ch);
+        for (int16_t col = 0; col < 5; ++col)
+          if ((static_cast<uint8_t>(g[col]) >> ry) & 1U) row[ci * 6 + col] = fg;
+      }
+      if (stripY_ >= 0) {
+        for (int16_t col = 0; col < width; ++col)
+          strip_[(sourceY - stripY_) * kWidth + (px + col) * kWidth / kPhysicalWidth] = row[col];
+      } else {
+        addressWindow(px, py + ry, width, 1);
+        pushPixels(row, width);
+      }
+    }
+    return;
+  }
+#endif
   const size_t chars = std::min<size_t>(strlen(value), maxWidth / (6 * scale));
   const int16_t width = chars * 6 * scale;
   if (!width) return;
@@ -355,7 +409,7 @@ void WardriverUI::text(int16_t x, int16_t y, const char* value, uint16_t fg,
     }
     if (stripY_ >= 0) std::copy_n(row, width, strip_ + (y + ry - stripY_) * kWidth + x);
     else {
-#if defined(FIGLICIOUS_CYD28)
+#if defined(FIGLICIOUS_CYD28) || defined(FIGLICIOUS_NM_C5_CYD)
       const int16_t py = (y + ry) * kPhysicalHeight / kHeight;
       if (py == (y + ry + 1) * kPhysicalHeight / kHeight) continue;
       const int16_t px = x * kPhysicalWidth / kWidth;
@@ -375,8 +429,12 @@ void WardriverUI::text(int16_t x, int16_t y, const char* value, uint16_t fg,
 
 void WardriverUI::textCenter(int16_t x, int16_t y, int16_t width, const char* value,
                              uint16_t fg, uint16_t bg, uint8_t scale) {
-  const int16_t textWidth = static_cast<int16_t>(strlen(value) * 6 * scale);
-  text(x + std::max<int16_t>(0, (width - textWidth) / 2), y, value, fg, bg, scale, width);
+  int16_t textWidth = static_cast<int16_t>(strlen(value) * 6 * scale);
+#if defined(FIGLICIOUS_CYD28) || defined(FIGLICIOUS_NM_C5_CYD)
+  if (scale == 1) textWidth = static_cast<int16_t>(strlen(value) * 9);
+#endif
+  const int16_t offset = std::max<int16_t>(0, (width - textWidth) / 2);
+  text(x + offset, y, value, fg, bg, scale, width - offset);
 }
 
 const char* WardriverUI::securityName(WifiSecurity security) {
@@ -432,21 +490,16 @@ void WardriverUI::drawCyberPig(int16_t centerX, int16_t centerY, uint8_t scale) 
 }
 
 void WardriverUI::drawCyberFigNewton(int16_t centerX, int16_t centerY, uint8_t scale) {
-  const int16_t x = centerX - 15 * scale, y = centerY - 13 * scale;
-  const auto block = [&](int16_t px, int16_t py, int16_t w, int16_t h, uint16_t color) {
-    fillRect(x + px * scale, y + py * scale, w * scale, h * scale, color);
-  };
-  block(1, 4, 28, 20, C_CYAN);
-  block(2, 3, 26, 20, C_PINK);
-  block(3, 4, 24, 18, C_CRUST);
-  block(4, 11, 22, 8, C_FILL);
-  block(5, 12, 20, 6, C_PINK);
-  block(4, 5, 22, 5, C_AMBER);
-  block(4, 19, 22, 2, C_AMBER);
-  block(7, 7, 8, 1, C_CYAN); block(15, 7, 1, 3, C_CYAN);
-  block(19, 6, 5, 1, C_CYAN);
-  block(7, 14, 1, 1, C_GOLD); block(12, 16, 1, 1, C_GOLD);
-  block(18, 13, 1, 1, C_GOLD); block(22, 16, 1, 1, C_GOLD);
+  const int16_t width = 30 * scale, height = 20 * scale;
+  const int16_t x = centerX - width / 2, y = centerY - height / 2;
+  for (int16_t row = 0; row < height; ++row) {
+    if (stripY_ >= 0 && (y + row < stripY_ || y + row >= stripY_ + kStripHeight)) continue;
+    const int16_t sourceRow = row * kFigNewtonHeight / height;
+    for (int16_t col = 0; col < width; ++col) {
+      const uint16_t color = kFigNewtonPixels[sourceRow * kFigNewtonWidth + col * kFigNewtonWidth / width];
+      if (color) fillRect(x + col, y + row, 1, 1, color);
+    }
+  }
 }
 
 void WardriverUI::drawCyberBackdrop() {
@@ -490,7 +543,11 @@ void WardriverUI::drawChrome(const AppState& state) {
   fillRect(0, 0, 480, 40, C_PANEL_DARK);
   drawCyberFigNewton(22, 20, 1);
   text(48, 7, "FIGLICIOUS", C_TEXT, C_PANEL_DARK, 2, 150);
+#if defined(FIGLICIOUS_CYD28) || defined(FIGLICIOUS_NM_C5_CYD)
+  text(49, 28, "2.8 NEWTONS", C_PINK, C_PANEL_DARK, 1, 145);
+#else
   text(49, 28, "FIG//SIGNAL OPS", C_PINK, C_PANEL_DARK, 1, 145);
+#endif
   const char* labels[] = {state.gps.hasFix ? "GPS FIX" : (state.gps.receiverDetected ? "GPS SEEK" : "GPS --"),
                          state.sdAvailable ? (state.logWriteFailed ? "SD ERR" : "SD OK") : "SD --"};
   for (uint8_t i = 0; i < 2; ++i) {
@@ -505,7 +562,7 @@ void WardriverUI::drawChrome(const AppState& state) {
   drawRect(412, 8, 18, 10, C_MUTED); fillRect(430, 11, 2, 4, C_MUTED);
   if (state.batteryAvailable) fillRect(414, 10, 14 * state.batteryPercent / 100, 6, C_CYAN);
   text(438, 10, power, C_MUTED, C_PANEL_DARK, 1, 42);
-  const char* phase = state.tattle.active ? "TATTLE TALE" : state.pmkidProbeActive ? "PMKID CHECK" : state.reconnectActive ? "RECONNECT TEST" : state.monitoringActive ? "TARGET MONITOR" : !state.scanningEnabled ? "PAUSED" : state.captureChannel ? "CHANNEL HELD" : state.wifiScanInProgress ? "WIFI SCAN" :
+  const char* phase = state.tattle.active ? "TATTLE TALE" : state.pmkidProbeActive ? "PMKID CHECK" : state.reconnectActive ? (state.reconnectScope == ReconnectScope::Channel ? "CHANNEL WATCH" : "RECONNECT TEST") : state.monitoringActive ? "TARGET MONITOR" : !state.scanningEnabled ? "PAUSED" : state.captureChannel ? "CHANNEL HELD" : state.wifiScanInProgress ? "WIFI SCAN" :
                        state.bleScanInProgress ? "BLE SCAN" : "SCANNING";
   text(208, 28, phase, state.scanningEnabled ? C_CYAN : C_AMBER, C_PANEL_DARK, 1, 140);
   text(355, 28, state.gps.hasFix ? "GPS LOGGING" : "AWAITING FIX", C_MUTED, C_PANEL_DARK, 1, 120);
@@ -570,7 +627,7 @@ void WardriverUI::drawRadar(const AppState& state) {
   for (uint8_t i = 0; i < state.contactCount; ++i) {
     const auto& c = state.contacts[i];
     int16_t x, y; radarPoint(c, x, y);
-    const uint16_t color = frameMs_ - c.lastSeenMs > kLiveMs ? C_MUTED : c.review ? C_AMBER : c.isClient ? C_GOLD : c.protocol == ContactProtocol::Wifi ? C_CYAN : C_PINK;
+    const uint16_t color = frameMs_ - c.lastSeenMs > kLiveMs ? C_MUTED : networkColor(c);
     drawCircle(x, y, 5, C_LINE); fillCircle(x, y, 2, color);
   }
   textCenter(14, 252, 180, "SIGNAL / NO BEARING", C_MUTED, C_BG);
@@ -606,16 +663,20 @@ void WardriverUI::drawList(const AppState& state, bool compact) {
     const auto& c = state.contacts[ids[page * perPage + row]];
     const int16_t y = 100 + row * (compact ? 46 : 35);
     const int16_t h = compact ? 42 : 31;
-    const uint16_t color = c.protocol == ContactProtocol::Wifi ? C_CYAN : C_PINK;
+    const uint16_t color = networkColor(c);
     fillRect(x, y, w, h, C_PANEL);
     fillRect(x, y + 6, 2, h - 12, color);
-    text(x + 10, y + 6, c.name[0] ? c.name : "UNNAMED", C_TEXT, C_PANEL, 1, w - 86);
+    const bool revealed = c.hiddenSsid && c.ssidResolved && strcasecmp(c.name, c.address);
+    const char* name = c.hiddenSsid && !revealed ? c.address : c.name[0] ? c.name : "UNNAMED";
+    if (c.starred) text(x + 9, y + 6, "*", C_GOLD, C_PANEL);
+    text(x + (c.starred ? 18 : 10), y + 6, name, revealed ? C_VIOLET : C_TEXT, C_PANEL, 1, w - (c.starred ? 94 : 86));
+    if (revealed) text(x + (c.starred ? 19 : 11), y + 6, name, C_VIOLET, C_PANEL, 1, w - (c.starred ? 95 : 87));
     snprintf(line, sizeof(line), "%d", c.rssiDbm);
     text(x + w - 40, y + 6, line, color, C_PANEL, 1, 34);
     const bool stale = frameMs_ - c.lastSeenMs > kLiveMs;
     if (c.isClient) snprintf(line, sizeof(line), "WIFI CLIENT / %s", c.review ? "REVIEW REPEATS" : c.trusted ? "TRUSTED" : "OBSERVED");
     else if (c.protocol == ContactProtocol::Wifi)
-      snprintf(line, sizeof(line), "WIFI CH%u %s / %s", c.channel, securityName(c.security), stale ? "STALE" : "LIVE");
+      snprintf(line, sizeof(line), "CH%u %s / %s", c.channel, networkEvidence(c), stale ? "STALE" : "LIVE");
     else snprintf(line, sizeof(line), "BLE / SEEN %u / %s", c.sightings, stale ? "STALE" : "LIVE");
     const bool hasTimer = c.protocol == ContactProtocol::Wifi && !c.isClient && c.apTimerSeen;
     if (!compact && hasTimer) {
@@ -625,7 +686,7 @@ void WardriverUI::drawList(const AppState& state, bool compact) {
                (unsigned long long)((c.advertisedTsfUs / 60000000ULL) % 60),
                (unsigned long long)((c.advertisedTsfUs / 1000000ULL) % 60));
     }
-    text(x + 10, y + 21, line, C_MUTED, C_PANEL, 1, w - 18);
+    text(x + 10, y + 21, line, c.protocol == ContactProtocol::Wifi && !c.isClient ? color : C_MUTED, C_PANEL, 1, w - 18);
     if (compact && hasTimer) {
       snprintf(line, sizeof(line), "TSF AGE %lluH %02lluM %02lluS", (unsigned long long)(c.advertisedTsfUs / 3600000000ULL), (unsigned long long)((c.advertisedTsfUs / 60000000ULL) % 60), (unsigned long long)((c.advertisedTsfUs / 1000000ULL) % 60));
       text(x + 10, y + 33, line, C_MUTED, C_PANEL, 1, w - 18);
@@ -657,7 +718,7 @@ void WardriverUI::drawGps(const AppState& state) {
   text(18, 224, line, C_MUTED, C_BG);
   snprintf(line, sizeof(line), "UTC %s %s", gps.utcDate[0] ? gps.utcDate : "---- -- --", gps.utcTime[0] ? gps.utcTime : "--:--:--");
   text(18, 250, line, C_TEXT, C_BG);
-  snprintf(line, sizeof(line), "OBSERVER / XIAO %s", state.observerMac);
+  snprintf(line, sizeof(line), "OBSERVER / %s", state.observerMac);
   text(18, 268, line, C_MUTED, C_BG);
 }
 
@@ -747,7 +808,27 @@ void WardriverUI::selectContact(const ContactObservation& contact, bool foxhunt)
   selectedClient_ = contact.isClient;
   detail_ = true; foxhunting_ = foxhunt; dirty_ = true;
   reconnectPanel_ = false; tattlePanel_ = false;
-  strcpy(reconnectStation_, "FF:FF:FF:FF:FF:FF");
+  strcpy(reconnectStation_, "00:00:00:00:00:00");
+}
+
+void WardriverUI::cycleReconnectScope(const AppState& state, const ContactObservation& contact) {
+  if (!strcmp(reconnectStation_, "00:00:00:00:00:00")) {
+    strcpy(reconnectStation_, "FF:FF:FF:FF:FF:FF");
+    return;
+  }
+  int current = -1;
+  if (strcmp(reconnectStation_, "FF:FF:FF:FF:FF:FF")) {
+    for (uint8_t i = 0; i < state.labStationCount; ++i)
+      if (!strcasecmp(state.labStations[i].bssid, contact.address) &&
+          !strcasecmp(state.labStations[i].address, reconnectStation_)) current = i;
+  }
+  for (uint8_t i = current + 1; i < state.labStationCount; ++i)
+    if (!strcasecmp(state.labStations[i].bssid, contact.address)) {
+      memcpy(reconnectStation_, state.labStations[i].address, sizeof(reconnectStation_));
+      reconnectStation_[sizeof(reconnectStation_) - 1] = 0;
+      return;
+    }
+  strcpy(reconnectStation_, "00:00:00:00:00:00");
 }
 
 bool WardriverUI::selectedWifiTarget(const AppState& state, ContactObservation& contact, char station[18]) const {
@@ -774,15 +855,17 @@ void WardriverUI::drawTattle(const AppState& state, const ContactObservation& ta
   button(12, 81, 82, 28, "< BACK", C_CYAN);
   textCenter(102, 91, 216, "TATTLE TALE", C_PINK, C_BG);
   button(326, 81, 142, 28, run.active && matches ? "STOP WATCH" : "DETAILS", C_CYAN);
-  const char* name = matches && run.evidenceCount ? run.ssid : target.hiddenSsid && !target.ssidResolved ? "HIDDEN / UNRESOLVED" : target.name;
-  text(18, 121, name, target.hiddenSsid || (matches && run.wasHidden) ? C_PINK : C_TEXT, C_BG, 2, 444);
+  const bool revealed = (matches && run.evidenceCount) || target.ssidResolved;
+  const char* name = matches && run.evidenceCount ? run.ssid : target.hiddenSsid && !revealed ? target.address : target.name;
+  text(18, 121, name, target.hiddenSsid && revealed ? C_VIOLET : C_TEXT, C_BG, 2, 444);
+  if (target.hiddenSsid && revealed) text(19, 121, name, C_VIOLET, C_BG, 2, 443);
   char line[80];
   snprintf(line, sizeof(line), "%s / CH %u%s", target.address, target.channel, target.hiddenSsid ? " / HIDDEN" : "");
   text(18, 146, line, C_MUTED, C_BG);
   if (target.apTimerSeen) snprintf(line, sizeof(line), "TSF AGE %lluH %02lluM / NOT VERIFIED OS UPTIME", (unsigned long long)(target.advertisedTsfUs / 3600000000ULL), (unsigned long long)((target.advertisedTsfUs / 60000000ULL) % 60));
   else snprintf(line, sizeof(line), "TSF AGE: NOT OBSERVED");
   text(18, 162, line, C_MUTED, C_BG);
-  snprintf(line, sizeof(line), "CLIENT: %s", !strcmp(reconnectStation_, "FF:FF:FF:FF:FF:FF") ? "ALL OBSERVED CLIENTS" : reconnectStation_);
+  snprintf(line, sizeof(line), "CLIENT: %s", !strcmp(reconnectStation_, "FF:FF:FF:FF:FF:FF") || !strcmp(reconnectStation_, "00:00:00:00:00:00") ? "ALL OBSERVED CLIENTS" : reconnectStation_);
   button(12, 179, 456, 26, line, C_CYAN);
   button(12, 212, 222, 29, "REVEAL / PACKETS 60S", C_PINK);
   button(246, 212, 222, 29, "RECONNECT WATCH 180S", C_CYAN);
@@ -805,20 +888,23 @@ void WardriverUI::drawDetail(const AppState& state) {
   if (c->protocol == ContactProtocol::Wifi && !c->isClient) button(102, 81, 216, 28, reconnectPanel_ ? "< DEVICE DETAILS" : "TARGET & MONITOR", C_AMBER, reconnectPanel_);
   else button(102, 81, 216, 28, c->trusted ? "REMOVE TRUSTED STATUS" : "TRUST MY / KNOWN DEVICE", C_CYAN, c->trusted);
   if (reconnectPanel_ && c->protocol == ContactProtocol::Wifi && !c->isClient) {
-    text(18, 121, c->name, C_TEXT, C_BG, 2, 444);
+    const bool revealed = c->hiddenSsid && c->ssidResolved && strcasecmp(c->name, c->address);
+    const char* shown = c->hiddenSsid && !revealed ? c->address : c->name;
+    text(18, 121, shown, revealed ? C_PINK : C_TEXT, C_BG, 2, 444);
+    if (revealed) text(19, 121, shown, C_PINK, C_BG, 2, 443);
     snprintf(line, sizeof(line), "AP %s / CHANNEL %u", c->address, c->channel);
     text(18, 148, line, C_MUTED, C_BG);
     if (state.monitorApEstimateAvailable) snprintf(line, sizeof(line), "AP EST %+.6f %+.6f / BEST %d DBM", state.monitorApLatitude, state.monitorApLongitude, state.monitorApEstimateRssi);
     else snprintf(line, sizeof(line), "AP ESTIMATE: AWAITING GPS + AP TRANSMISSIONS");
     text(18, 160, line, C_MUTED, C_BG);
-    snprintf(line, sizeof(line), "TARGET: %s", !strcmp(reconnectStation_, "FF:FF:FF:FF:FF:FF") ? "ALL CLIENTS ON THIS AP" : reconnectStation_);
+    snprintf(line, sizeof(line), "SCOPE: %s", !strcmp(reconnectStation_, "00:00:00:00:00:00") ? "CHANNEL / PASSIVE WATCH" : !strcmp(reconnectStation_, "FF:FF:FF:FF:FF:FF") ? "THIS AP / ALL CLIENTS" : reconnectStation_);
     button(12, 176, 456, 26, line, C_AMBER);
-    button(12, 207, 456, 31, state.reconnectActive ? "STOP RECONNECT TEST" : !strcmp(reconnectStation_, "FF:FF:FF:FF:FF:FF") ? "AP-WIDE RECONNECT + CAPTURE" : "CLIENT RECONNECT + CAPTURE", C_CYAN, state.reconnectActive);
+    button(12, 207, 456, 31, state.reconnectActive ? (state.reconnectScope == ReconnectScope::Channel ? "STOP CHANNEL WATCH" : "STOP RECONNECT TEST") : !strcmp(reconnectStation_, "00:00:00:00:00:00") ? "CHANNEL RECONNECT WATCH + CAPTURE" : !strcmp(reconnectStation_, "FF:FF:FF:FF:FF:FF") ? "AP RECONNECT + CAPTURE" : "CLIENT RECONNECT + CAPTURE", C_CYAN, state.reconnectActive);
     if (state.reconnectActive || state.reconnectAttempts) snprintf(line, sizeof(line), "TX %u / ACCEPTED %u / EAPOL %lu / PMKID %lu", state.reconnectAttempts, state.reconnectAccepted, (unsigned long)state.monitorEapol, (unsigned long)state.monitorPmkids);
     else snprintf(line, sizeof(line), "TARGET FRAMES %lu / EAPOL %lu / PMKID %lu", (unsigned long)state.monitorFrames, (unsigned long)state.monitorEapol, (unsigned long)state.monitorPmkids);
     text(18, 249, line, C_CYAN, C_BG);
     if (state.pmkidProbeStation[0]) snprintf(line, sizeof(line), "TESTER %s / PROBE PMKIDS %lu", state.pmkidProbeStation, (unsigned long)state.pmkidProbeFinds);
-    else snprintf(line, sizeof(line), "XIAO %s / M1 %lu M2 %lu M3 %lu M4 %lu", state.observerMac, (unsigned long)state.monitorKeyFrames[0], (unsigned long)state.monitorKeyFrames[1], (unsigned long)state.monitorKeyFrames[2], (unsigned long)state.monitorKeyFrames[3]);
+    else snprintf(line, sizeof(line), "DEVICE %s / M1 %lu M2 %lu M3 %lu M4 %lu", state.observerMac, (unsigned long)state.monitorKeyFrames[0], (unsigned long)state.monitorKeyFrames[1], (unsigned long)state.monitorKeyFrames[2], (unsigned long)state.monitorKeyFrames[3]);
     text(18, 268, line, C_MUTED, C_BG);
     return;
   }
@@ -889,7 +975,7 @@ bool WardriverUI::draw(const AppState& state, bool force) {
   if (!force && !dirty_ && frameMs_ - lastDrawMs_ < 250) return false;
   for (stripY_ = 0; stripY_ < kHeight; stripY_ += kStripHeight) {
     drawFrame(state);
-#if defined(FIGLICIOUS_CYD28)
+#if defined(FIGLICIOUS_CYD28) || defined(FIGLICIOUS_NM_C5_CYD)
     const int16_t py = stripY_ * kPhysicalHeight / kHeight;
     constexpr int16_t scaledHeight = kStripHeight * kPhysicalHeight / kHeight;
     for (int16_t row = 0; row < scaledHeight; ++row) {
@@ -962,12 +1048,7 @@ UiAction WardriverUI::handleTouch(uint16_t x, uint16_t y, uint32_t heldMs, const
     }
     if (contact && contact->protocol == ContactProtocol::Wifi && !contact->isClient && x >= 12 && x < 468) {
       if (reconnectPanel_ && y >= 176 && y < 202 && !state.reconnectActive) {
-        int current = -1;
-        for (uint8_t i = 0; i < state.labStationCount; ++i)
-          if (!strcasecmp(state.labStations[i].bssid, contact->address) && !strcasecmp(state.labStations[i].address, reconnectStation_)) current = i;
-        strcpy(reconnectStation_, "FF:FF:FF:FF:FF:FF");
-        for (uint8_t i = current + 1; i < state.labStationCount; ++i)
-          if (!strcasecmp(state.labStations[i].bssid, contact->address)) { strcpy(reconnectStation_, state.labStations[i].address); break; }
+        cycleReconnectScope(state, *contact);
         return UiAction::MonitorSelectedWifi;
       }
       if (reconnectPanel_ && y >= 207 && y < 238) {

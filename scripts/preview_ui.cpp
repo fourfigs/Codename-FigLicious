@@ -7,6 +7,7 @@
 
 int main() {
   SPIClass spi; BoardPins pins; WardriverUI ui; AppState state;
+  spi.dcPin = pins.tftDc;
   ui.begin(spi, pins);
   state.labAcknowledged = state.touchCalibrated = true;
   state.scanningEnabled = state.wifiReady = state.sdAvailable = state.bleAvailable = true;

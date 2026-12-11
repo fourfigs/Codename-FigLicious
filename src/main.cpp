@@ -18,6 +18,8 @@
 #if defined(FIGLICIOUS_CYD28_2USB)
 #include <esp_bt.h>
 #include <esp32-hal-bt.h>
+#endif
+#if defined(FIGLICIOUS_CYD28)
 #include "xpt2046_bitbang.h"
 #endif
 
@@ -51,6 +53,19 @@ constexpr uint32_t kUiRefreshMs = 250;
 constexpr uint32_t kLogRefreshMs = 10000;
 constexpr uint32_t kSdSpiHz = 8000000;
 constexpr char kExportPath[] = "/wigle-export.csv";
+#if defined(FIGLICIOUS_NM_C5_CYD)
+constexpr char kBoardModel[] = "NM-CYD-C5";
+constexpr char kDisplayModel[] = "ST7789";
+#elif defined(FIGLICIOUS_CYD28_2USB)
+constexpr char kBoardModel[] = "ESP32-2432S028-2USB";
+constexpr char kDisplayModel[] = "ST7789";
+#elif defined(FIGLICIOUS_CYD28)
+constexpr char kBoardModel[] = "ESP32-2432S028R";
+constexpr char kDisplayModel[] = "ILI9341";
+#else
+constexpr char kBoardModel[] = "XIAO-ESP32-C5";
+constexpr char kDisplayModel[] = "ST7796";
+#endif
 
 struct TouchCalibration {
   uint32_t magic = kTouchCalMagic;
@@ -69,7 +84,7 @@ struct RawTouch {
 BoardPins pins;
 AppState app;
 WardriverUI ui;
-#if defined(FIGLICIOUS_CYD28_2USB)
+#if defined(FIGLICIOUS_CYD28)
 SPIClass displaySpi(HSPI);
 #endif
 #if defined(FIGLICIOUS_LITTLE_PIG)
@@ -182,7 +197,7 @@ void pollGps() {
 }
 
 uint16_t xptRead(uint8_t command) {
-#if defined(FIGLICIOUS_CYD28_2USB)
+#if defined(FIGLICIOUS_CYD28)
   return readXpt2046(pins.touchCs, pins.touchSck, pins.touchMosi, pins.touchMiso, command);
 #else
   SPI.beginTransaction(SPISettings(2000000, MSBFIRST, SPI_MODE0));
@@ -361,10 +376,15 @@ esp_err_t setCaptureChannel(uint8_t channel) {
     if (esp_wifi_get_channel(&current, &secondary) != ESP_OK) return ESP_FAIL;
     return !channel || channel == current ? ESP_OK : ESP_ERR_WIFI_STATE;
   }
+#if defined(FIGLICIOUS_CYD28)
+  if (!channel) return ESP_OK; // Scanning selects channels again.
+  return channel <= 14 ? esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE) : ESP_ERR_INVALID_ARG;
+#else
   const auto band = channel ? (channel <= 14 ? WIFI_BAND_MODE_2G_ONLY : WIFI_BAND_MODE_5G_ONLY) : WIFI_BAND_MODE_AUTO;
   esp_err_t result = esp_wifi_set_band_mode(band);
   if (result == ESP_OK && channel) result = esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE);
   return result;
+#endif
 }
 
 bool parseMac(const char* text, uint8_t mac[6]) {
@@ -378,6 +398,16 @@ bool parseMac(const char* text, uint8_t mac[6]) {
   return !(mac[0] & 1);
 }
 
+ReconnectScope scopeForStation(const char* station) {
+  if (!strcmp(station, "00:00:00:00:00:00")) return ReconnectScope::Channel;
+  if (!strcmp(station, "FF:FF:FF:FF:FF:FF")) return ReconnectScope::Ap;
+  return ReconnectScope::Client;
+}
+
+const char* scopeName(ReconnectScope scope) {
+  return scope == ReconnectScope::Channel ? "channel" : scope == ReconnectScope::Ap ? "ap" : "client";
+}
+
 void finishReconnect(const char* outcome) {
   if (!app.reconnectActive) return;
   reconnectTiming.stop();
@@ -389,32 +419,36 @@ void finishReconnect(const char* outcome) {
   }
   strlcpy(app.reconnectOutcome, outcome, sizeof(app.reconnectOutcome));
   if (reconnectLog) {
-    reconnectLog.printf("%lu,finished,%u,%u,%s,%s,%lu\n", (unsigned long)millis(), app.reconnectAttempts, app.reconnectAccepted, outcome, app.capturePath, (unsigned long)app.monitorSession);
+    reconnectLog.printf("%lu,finished,%s,%u,%u,%s,%s,%lu\n", (unsigned long)millis(), scopeName(app.reconnectScope), app.reconnectAttempts, app.reconnectAccepted, outcome, app.capturePath, (unsigned long)app.monitorSession);
     reconnectLog.flush(); reconnectLog.close();
   }
   notice(outcome);
 }
 
 void startReconnect() {
-  if (app.reconnectActive) { finishReconnect("RECONNECT TEST STOPPED"); return; }
+  if (app.reconnectActive) { finishReconnect(app.reconnectScope == ReconnectScope::Channel ? "CHANNEL WATCH STOPPED" : "RECONNECT TEST STOPPED"); return; }
   ContactObservation contact; char station[18];
-  if (!ui.selectedWifiTarget(app, contact, station) || !app.monitoringActive ||
-      strcasecmp(contact.address, app.monitorBssid) || strcasecmp(station, app.monitorStation)) {
-    notice("SELECT AN AP AND CLIENT SCOPE FIRST"); return;
+  if (!ui.selectedWifiTarget(app, contact, station)) { notice("SELECT A CHANNEL / AP / CLIENT SCOPE"); return; }
+  const ReconnectScope scope = scopeForStation(station);
+  if (!app.monitoringActive ||
+      scope != app.monitorScope || app.captureChannel != contact.channel ||
+      (scope != ReconnectScope::Channel && strcasecmp(contact.address, app.monitorBssid)) ||
+      (scope == ReconnectScope::Client && strcasecmp(station, app.monitorStation))) {
+    notice("SELECT CHANNEL / AP / CLIENT SCOPE FIRST"); return;
   }
-  const bool apWide = !strcmp(station, "FF:FF:FF:FF:FF:FF");
+  const bool apWide = scope == ReconnectScope::Ap;
   if (!app.wifiReady || app.webConnected || app.webProvisioning || app.tattle.active ||
       holdChannelPending || wifiScanPending || app.bleScanInProgress ||
       !app.captureActive || app.captureWriteFailed || !app.sdAvailable ||
       app.captureChannel != contact.channel) { notice("HOLD TARGET CHANNEL / CHECK CAPTURE + WEB WIFI"); return; }
-  bool recent = false;
+  bool recent = scope == ReconnectScope::Ap && millis() - contact.lastSeenMs <= 60000U;
   for (uint8_t i = 0; i < app.labStationCount; ++i)
-    if (!strcasecmp(app.labStations[i].bssid, contact.address) &&
-        (apWide || !strcasecmp(app.labStations[i].address, station)) &&
+    if (scope == ReconnectScope::Client && !strcasecmp(app.labStations[i].bssid, contact.address) &&
+        !strcasecmp(app.labStations[i].address, station) &&
         millis() - app.labStations[i].lastSeenMs <= 60000U) recent = true;
-  if (!recent) { notice("AP CLIENT MUST BE OBSERVED IN LAST 60S"); return; }
+  if (scope != ReconnectScope::Channel && !recent) { notice("AP OR CLIENT MUST BE OBSERVED IN LAST 60S"); return; }
   uint8_t ap[6], client[6];
-  if (!parseMac(contact.address, ap) || (!apWide && !parseMac(station, client))) { notice("INVALID TARGET ADDRESS"); return; }
+  if (scope != ReconnectScope::Channel && (!parseMac(contact.address, ap) || (!apWide && !parseMac(station, client)))) { notice("INVALID TARGET ADDRESS"); return; }
   bool availableName = false;
   for (unsigned number = 1; number <= 99999; ++number) {
     snprintf(app.reconnectLogPath, sizeof(app.reconnectLogPath), "/reconnect-%05u.csv", number);
@@ -422,28 +456,31 @@ void startReconnect() {
   }
   if (!availableName) { notice("RECONNECT LOG NAMES EXHAUSTED"); return; }
   reconnectLog = SD.open(app.reconnectLogPath, FILE_WRITE);
-  if (!reconnectLog || !reconnectLog.println("uptime_ms,event,attempts,accepted,detail,capture_file,monitor_session")) {
+  if (!reconnectLog || !reconnectLog.println("uptime_ms,event,scope,attempts,accepted,detail,capture_file,monitor_session")) {
     if (reconnectLog) reconnectLog.close();
     notice("RECONNECT LOG FAILED"); return;
   }
-  if (esp_wifi_get_max_tx_power(&priorTxPower) != ESP_OK ||
-      esp_wifi_set_max_tx_power(32) != ESP_OK) {
-    reconnectLog.close(); notice("TX POWER CAP FAILED"); return;
+  if (scope != ReconnectScope::Channel) {
+    if (esp_wifi_get_max_tx_power(&priorTxPower) != ESP_OK ||
+        esp_wifi_set_max_tx_power(32) != ESP_OK) {
+      reconnectLog.close(); notice("TX POWER CAP FAILED"); return;
+    }
+    restoreTxPower = true;
   }
-  restoreTxPower = true;
-  strlcpy(app.reconnectSsid, contact.name, sizeof(app.reconnectSsid));
-  strlcpy(app.reconnectBssid, contact.address, sizeof(app.reconnectBssid));
-  strlcpy(app.reconnectStation, station, sizeof(app.reconnectStation));
+  strlcpy(app.reconnectSsid, scope == ReconnectScope::Channel ? "" : contact.name, sizeof(app.reconnectSsid));
+  strlcpy(app.reconnectBssid, scope == ReconnectScope::Channel ? "" : contact.address, sizeof(app.reconnectBssid));
+  strlcpy(app.reconnectStation, scope == ReconnectScope::Client ? station : "", sizeof(app.reconnectStation));
+  app.reconnectScope = scope;
   app.reconnectChannel = contact.channel;
   app.reconnectAttempts = app.reconnectAccepted = 0;
   app.reconnectCollectHandshake = true;
   app.reconnectOutcome[0] = 0;
   app.reconnectActive = true;
   reconnectTiming.begin(true, millis());
-  reconnectLog.printf("%lu,started,0,0,%s %s ch%u,%s,%lu\n", (unsigned long)millis(), app.reconnectBssid, app.reconnectStation, app.reconnectChannel, app.capturePath, (unsigned long)app.monitorSession);
+  reconnectLog.printf("%lu,started,%s,0,0,%s %s ch%u,%s,%lu\n", (unsigned long)millis(), scopeName(scope), app.reconnectBssid, app.reconnectStation, app.reconnectChannel, app.capturePath, (unsigned long)app.monitorSession);
   reconnectLog.flush();
   if (reconnectLog.getWriteError()) { finishReconnect("RECONNECT TEST LOG ERROR"); return; }
-  notice("RECONNECT TEST STARTED / CAPTURING");
+  notice(scope == ReconnectScope::Channel ? "CHANNEL RECONNECT WATCH / PASSIVE" : "RECONNECT TEST STARTED / CAPTURING");
 }
 
 void pollReconnect() {
@@ -452,10 +489,11 @@ void pollReconnect() {
     finishReconnect("RECONNECT TEST STOPPED / CAPTURE ERROR"); return;
   }
   const uint32_t now = millis();
-  if (reconnectTiming.expired(now)) { finishReconnect("RECONNECT TEST COMPLETE / REVIEW PCAP"); return; }
+  if (reconnectTiming.expired(now)) { finishReconnect(app.reconnectScope == ReconnectScope::Channel ? "CHANNEL WATCH COMPLETE / REVIEW PCAP" : "RECONNECT TEST COMPLETE / REVIEW PCAP"); return; }
+  if (app.reconnectScope == ReconnectScope::Channel) return;
   if (!reconnectTiming.attemptDue(now)) return;
   uint8_t ap[6], client[6];
-  const bool apWide = !strcmp(app.reconnectStation, "FF:FF:FF:FF:FF:FF");
+  const bool apWide = app.reconnectScope == ReconnectScope::Ap;
   if (!parseMac(app.reconnectBssid, ap) || (!apWide && !parseMac(app.reconnectStation, client))) {
     finishReconnect("RECONNECT TEST INVALID TARGET"); return;
   }
@@ -469,7 +507,7 @@ void pollReconnect() {
   reconnectTiming.attempted(now);
   ++app.reconnectAttempts;
   if (result == ESP_OK) ++app.reconnectAccepted;
-  reconnectLog.printf("%lu,tx,%u,%u,%ld,%s,%lu\n", (unsigned long)now, app.reconnectAttempts, app.reconnectAccepted, (long)result, app.capturePath, (unsigned long)app.monitorSession);
+  reconnectLog.printf("%lu,tx,%s,%u,%u,%ld,%s,%lu\n", (unsigned long)now, scopeName(app.reconnectScope), app.reconnectAttempts, app.reconnectAccepted, (long)result, app.capturePath, (unsigned long)app.monitorSession);
   reconnectLog.flush();
   if (reconnectLog.getWriteError()) { finishReconnect("RECONNECT TEST LOG ERROR"); return; }
   if (result != ESP_OK) finishReconnect("RECONNECT TX REJECTED BY RADIO");
@@ -479,13 +517,17 @@ void selectMonitorTarget() {
   if (app.reconnectActive) { notice("STOP THE CURRENT TEST FIRST"); return; }
   ContactObservation contact; char station[18];
   if (!ui.selectedWifiTarget(app, contact, station)) { notice("SELECT A WIFI AP WITH A KNOWN CHANNEL"); return; }
-  const bool changed = !app.monitoringActive || strcasecmp(app.monitorBssid, contact.address) || strcasecmp(app.monitorStation, station);
+  const ReconnectScope scope = scopeForStation(station);
+  const bool changed = !app.monitoringActive || app.monitorScope != scope || app.captureChannel != contact.channel ||
+      (scope != ReconnectScope::Channel && strcasecmp(app.monitorBssid, contact.address)) ||
+      (scope == ReconnectScope::Client && strcasecmp(app.monitorStation, station));
   if (!changed) return;
   PacketCapture::stop(app);  // finish the old target's file pair before switching
   app.monitoringActive = true;
+  app.monitorScope = scope;
   strlcpy(app.monitorSsid, strcasecmp(contact.name, contact.address) ? contact.name : "", sizeof(app.monitorSsid));
-  strlcpy(app.monitorBssid, contact.address, sizeof(app.monitorBssid));
-  strlcpy(app.monitorStation, station, sizeof(app.monitorStation));
+  strlcpy(app.monitorBssid, scope == ReconnectScope::Channel ? "" : contact.address, sizeof(app.monitorBssid));
+  strlcpy(app.monitorStation, scope == ReconnectScope::Client ? station : scope == ReconnectScope::Ap ? "FF:FF:FF:FF:FF:FF" : "", sizeof(app.monitorStation));
   ++app.monitorSession;
   app.monitorFrames = app.monitorEapol = app.monitorPmkids = 0;
   app.reconnectAttempts = app.reconnectAccepted = 0; app.reconnectOutcome[0] = 0;
@@ -546,7 +588,7 @@ void refreshSdDirectory() {
 }
 
 void initializeStorage() {
-#if defined(FIGLICIOUS_CYD28_2USB)
+#if defined(FIGLICIOUS_CYD28)
   SPI.begin(pins.sdSck, pins.sdMiso, pins.sdMosi, -1);
 #endif
   app.sdAvailable = SD.begin(pins.sdCs, SPI, kSdSpiHz, "/sd", 8, false);
@@ -572,7 +614,7 @@ void exportCsv() {
   if (!app.gps.utcDate[0] || !app.gps.utcTime[0]) { notice("GPS UTC DATE REQUIRED FOR WIGLE EXPORT"); return; }
   File file = SD.open(kExportPath, FILE_WRITE);
   if (!file) { notice("EXPORT FAILED / CHECK SD CARD"); return; }
-  bool ok = file.println("WigleWifi-1.4,appRelease=1.0,model=XIAO-ESP32-C5,release=1.0,device=FIGlicious,display=ST7796,board=XIAO,brand=FIGlicious") > 0;
+  bool ok = file.printf("WigleWifi-1.4,appRelease=1.0,model=%s,release=1.0,device=FIGlicious,display=%s,board=%s,brand=FIGlicious\n", kBoardModel, kDisplayModel, kBoardModel) > 0;
   ok = file.println("MAC,SSID,AuthMode,FirstSeen,Channel,RSSI,CurrentLatitude,CurrentLongitude,AltitudeMeters,AccuracyMeters,Type") > 0 && ok;
   uint16_t rows = 0;
   for (uint8_t i = 0; i < app.contactCount; ++i) {
@@ -689,6 +731,11 @@ void loadPreferences() {
   piezo.configure(app.beepEnabled, app.beepMuted);
 #endif
   prefs.end();
+  Preferences marks;
+  if (marks.begin("fig-marks", true)) {
+    strlcpy(app.watchedOuis, marks.getString("ouis", "").c_str(), sizeof(app.watchedOuis));
+    marks.end();
+  }
   app.labCheckboxChecked = false;
 }
 
@@ -778,7 +825,7 @@ void handleUiAction(UiAction action) {
     case UiAction::StartTattleReconnectWatch: {
       ContactObservation contact; char client[18];
       if (!ui.selectedWifiTarget(app, contact, client)) break;
-      if (!TattleTale::start(app, contact.address, !strcmp(client, "FF:FF:FF:FF:FF:FF") ? "" : client, action == UiAction::StartTattleReveal ? 60 : 180, action == UiAction::StartTattleReconnectWatch)) notice("RESUME SCANNING / CHECK SD BEFORE TATTLE TALE");
+      if (!TattleTale::start(app, contact.address, scopeForStation(client) == ReconnectScope::Client ? client : "", action == UiAction::StartTattleReveal ? 60 : 180, action == UiAction::StartTattleReconnectWatch)) notice("RESUME SCANNING / CHECK SD BEFORE TATTLE TALE");
       else { if (wifiScanPending) esp_wifi_scan_stop(); if (app.bleScanInProgress) bleScan->stop(); }
       break;
     }
@@ -822,8 +869,16 @@ void initializeRadios() {
   app.wifiReady = WiFi.mode(WIFI_STA);
   if (app.wifiReady) {
     esp_wifi_set_storage(WIFI_STORAGE_RAM); esp_wifi_set_ps(WIFI_PS_NONE);
+    uint8_t auditMac[6];
+    esp_fill_random(auditMac, sizeof(auditMac));
+    auditMac[0] = (auditMac[0] & 0xFC) | 0x02; // locally administered, unicast
+    if (esp_wifi_stop() != ESP_OK || esp_wifi_set_mac(WIFI_IF_STA, auditMac) != ESP_OK ||
+        esp_wifi_start() != ESP_OK) {
+      Serial.println("Could not set randomized audit station MAC");
+      app.wifiReady = false;
+    }
     uint8_t mac[6];
-    if (esp_wifi_get_mac(WIFI_IF_STA, mac) == ESP_OK) {
+    if (app.wifiReady && esp_wifi_get_mac(WIFI_IF_STA, mac) == ESP_OK) {
       snprintf(app.observerMac, sizeof(app.observerMac), "%02X:%02X:%02X:%02X:%02X:%02X", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
     } else app.wifiReady = false;
   }
@@ -855,8 +910,8 @@ void initializeRadios() {
 }
 
 void initializeGps() {
-  app.gps.receiverConfigured = true;
-  gpsUart.begin(kGpsBaud, SERIAL_8N1, pins.gpsRx, pins.gpsTx);
+  app.gps.receiverConfigured = pins.gpsRx >= 0;
+  if (app.gps.receiverConfigured) gpsUart.begin(kGpsBaud, SERIAL_8N1, pins.gpsRx, pins.gpsTx);
 }
 
 void initializeSharedBusPins() {
@@ -874,7 +929,7 @@ void initializeSharedBusPins() {
   if (pins.nrfCe >= 0) { pinMode(pins.nrfCe, OUTPUT); digitalWrite(pins.nrfCe, LOW); }
 #if defined(FIGLICIOUS_LITTLE_PIG)
   SPI.begin(pins.spiSck, pins.spiMiso, pins.spiMosi, -1);
-#elif defined(FIGLICIOUS_CYD28_2USB)
+#elif defined(FIGLICIOUS_CYD28)
   pinMode(pins.touchSck, OUTPUT); digitalWrite(pins.touchSck, LOW);
   pinMode(pins.touchMosi, OUTPUT); digitalWrite(pins.touchMosi, LOW);
   pinMode(pins.touchMiso, INPUT);
@@ -1003,7 +1058,7 @@ void prunePrivacyExcluded() {
 
 void setup() {
   Serial.begin(115200);
-  Serial.printf("FIGlicious %s / XiaoC5 audit beta\n", PIG_VERSION);
+  Serial.printf("FIGlicious %s / %s audit beta\n", PIG_VERSION, kBoardModel);
   delay(50);
   loadPreferences();
   initializeSharedBusPins();
@@ -1016,12 +1071,20 @@ void setup() {
   pinMode(pins.buzzer, OUTPUT); digitalWrite(pins.buzzer, LOW); app.beepAvailable = true;
   if (!app.headless && !littleUi.draw(app, true)) { app.headless = true; Serial.println("OLED communication failed / headless mode"); }
 #else
-#if defined(FIGLICIOUS_CYD28_2USB)
+#if defined(FIGLICIOUS_CYD28)
   app.headless = !ui.begin(displaySpi, pins);
+#if defined(FIGLICIOUS_CYD28_2USB)
   Serial.println(app.headless ? "Display initialization failed" : "ST7789 configured / display not verified");
 #else
+  Serial.println(app.headless ? "No ILI9341 display detected / headless mode" : "ILI9341 display detected");
+#endif
+#else
   app.headless = !ui.begin(SPI, pins);
+#if defined(FIGLICIOUS_NM_C5_CYD)
+  Serial.println(app.headless ? "Display initialization failed" : "ST7789 configured / display not verified");
+#else
   Serial.println(app.headless ? "No display detected / headless mode" : "ST7796 display detected");
+#endif
 #endif
   ui.drawLoading(app, 1);
 #endif

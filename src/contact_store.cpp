@@ -1,7 +1,9 @@
 #include "contact_store.h"
 #include "sighting_history.h"
 #include "client_facts.h"
+#include "network_marks.h"
 #include <Arduino.h>
+#include <Preferences.h>
 #include <string.h>
 #include <strings.h>
 #include <stdio.h>
@@ -22,9 +24,7 @@ int observe(AppState& state, ContactProtocol protocol, bool isClient,
   int index = -1;
   for (uint8_t i = 0; i < state.contactCount; ++i)
     if (state.contacts[i].protocol == protocol && state.contacts[i].isClient == isClient && !strcasecmp(state.contacts[i].address, address)) { index = i; break; }
-#if defined(FIGLICIOUS_LITTLE_PIG)
   const bool newContact = index < 0;
-#endif
   if (index < 0) {
     if (state.contactCount < kMaxContacts) index = state.contactCount++;
     else {
@@ -39,6 +39,14 @@ int observe(AppState& state, ContactProtocol protocol, bool isClient,
     strlcpy(state.contacts[index].address, address, sizeof(state.contacts[index].address));
   }
   auto& entry = state.contacts[index];
+  if (newContact && protocol == ContactProtocol::Wifi && !isClient) {
+    char key[14];
+    if (favoriteKey(address, key)) {
+      Preferences marks;
+      if (marks.begin("fig-marks", true)) { entry.starred = marks.getBool(key, false); marks.end(); }
+    }
+  }
+  entry.ouiWatched = protocol == ContactProtocol::Wifi && !isClient && watchedOui(address, state.watchedOuis);
 #if defined(FIGLICIOUS_LITTLE_PIG)
   if (newContact) {
     if (protocol == ContactProtocol::Wifi && !isClient) ++state.newNetworkEvents;

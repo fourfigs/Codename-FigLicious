@@ -39,11 +39,11 @@ class WardriverUI {
   bool foxhunting_ = false;
   bool reconnectPanel_ = false;
   bool tattlePanel_ = false;
-  char reconnectStation_[18] = "FF:FF:FF:FF:FF:FF";
+  char reconnectStation_[18] = "00:00:00:00:00:00";
   bool dirty_ = true;
   uint32_t lastDrawMs_ = 0;
   uint32_t frameMs_ = 0;
-#if defined(FIGLICIOUS_CYD28)
+#if defined(FIGLICIOUS_CYD28) || defined(FIGLICIOUS_NM_C5_CYD)
   static constexpr int16_t kStripHeight = 4;
   uint16_t scaled_[320 * 3] = {};
 #else
@@ -89,6 +89,7 @@ class WardriverUI {
   void drawFrame(const AppState& state);
   void selectContact(const ContactObservation& contact, bool foxhunt);
   const ContactObservation* selectedContact(const AppState& state) const;
+  void cycleReconnectScope(const AppState& state, const ContactObservation& contact);
   uint8_t sortedContacts(const AppState& state, uint8_t* indices) const;
   static void radarPoint(const ContactObservation& contact, int16_t& x, int16_t& y);
   static const char* securityName(WifiSecurity security);

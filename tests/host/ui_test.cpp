@@ -60,7 +60,15 @@ int main() {
   app.labAcknowledged = true;
   assert(ui.draw(app, true));
   assert(spi.writes - initialWrites == 2 * 320 * 240);
-  puts("CYD UI: scaled strips cover the display without overruns");
+  // The SD label must retain every pixel of its 5x7 glyph after scaling.
+  constexpr uint16_t foreground = ((245 & 0xf8) << 8) | ((233 & 0xfc) << 3) | (255 >> 3);
+  constexpr uint16_t background = ((18 & 0xf8) << 8) | ((10 & 0xfc) << 3) | (32 >> 3);
+  const char* s = ui.glyph('S');
+  for (int y = 0; y < 7; ++y)
+    for (int x = 0; x < 5; ++x)
+      assert(spi.pixels[(7 + y) * 480 + 202 + x] ==
+             ((static_cast<uint8_t>(s[x]) & (1U << y)) ? foreground : background));
+  puts("CYD UI: full native-resolution glyphs and scaled strip bounds passed");
 }
 #else
 int main() {
@@ -113,6 +121,14 @@ int main() {
   ui.handleTouch(200,299,0,app); assert(ui.sortedContacts(app,ids)==14); // All
   ui.handleTouch(350,299,0,app); ui.handleTouch(350,299,0,app);
   assert(ui.sortedContacts(app,ids)==14 && ids[0]==13);
+  ui.selectContact(app.contacts[0], false);
+  ContactObservation target; char scope[18];
+  assert(ui.selectedWifiTarget(app, target, scope) && !strcmp(scope,"00:00:00:00:00:00"));
+  strcpy(app.labStations[0].bssid, target.address); strcpy(app.labStations[0].address,"02:11:22:33:44:55"); app.labStationCount=1;
+  ui.cycleReconnectScope(app, target); assert(ui.selectedWifiTarget(app, target, scope) && !strcmp(scope,"FF:FF:FF:FF:FF:FF"));
+  ui.cycleReconnectScope(app, target); assert(ui.selectedWifiTarget(app, target, scope) && !strcmp(scope,"02:11:22:33:44:55"));
+  ui.cycleReconnectScope(app, target); assert(ui.selectedWifiTarget(app, target, scope) && !strcmp(scope,"00:00:00:00:00:00"));
+  ui.detail_=false;
   ui.handleTouch(450,254,0,app); assert(ui.contactPage_==1);
   ui.handleTouch(240,120,700,app); assert(ui.detail_ && ui.foxhunting_);
   const auto* selected=ui.selectedContact(app); assert(selected && strcmp(selected->address,app.contacts[10].address)==0);
