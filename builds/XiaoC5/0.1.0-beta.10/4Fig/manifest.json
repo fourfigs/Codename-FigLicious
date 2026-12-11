@@ -1,0 +1,56 @@
+{
+  "product": "FIGlicious",
+  "edition": "4 Fig",
+  "version": "0.1.0-beta.10",
+  "board": "seeed-xiao-esp32-c5",
+  "profile": "audit-beta",
+  "flash_size": "8MB",
+  "source_sha256": "a6dc273d20a1800a40670a97dbe0e8ee0ed5ee32ad610af1c66b4f39298ce413",
+  "platform": "1.1.0",
+  "packages": {
+    "framework-arduinoespressif32": "3.3.7",
+    "framework-arduinoespressif32-libs": "5.5.0+sha.87912cd291",
+    "toolchain-riscv32-esp": "14.2.0+20251107",
+    "tool-esptoolpy": "5.6.0"
+  },
+  "artifacts": [
+    {
+      "file": "figlicious-4Fig-0.1.0-beta.10-XiaoC5-bootloader.bin",
+      "offset": "0x2000",
+      "bytes": 20656,
+      "sha256": "0529beb06e1f31d75a0ca600427cd28f8dd7d1772591bf161243a01cdecaed5b"
+    },
+    {
+      "file": "figlicious-4Fig-0.1.0-beta.10-XiaoC5-partitions.bin",
+      "offset": "0x8000",
+      "bytes": 3072,
+      "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c"
+    },
+    {
+      "file": "figlicious-4Fig-0.1.0-beta.10-XiaoC5-boot_app0.bin",
+      "offset": "0xe000",
+      "bytes": 8192,
+      "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
+    },
+    {
+      "file": "figlicious-4Fig-0.1.0-beta.10-XiaoC5-firmware.bin",
+      "offset": "0x10000",
+      "bytes": 1821712,
+      "sha256": "a099b6cafe8ae7c784365e9a944c5730cd81c6bdb47d42abb15b089fec0a7b35"
+    },
+    {
+      "file": "figlicious-4Fig-0.1.0-beta.10-XiaoC5-merged.bin",
+      "offset": "0x0",
+      "bytes": 1887248,
+      "sha256": "ac35bacd0f76a03f94f44c402a9526269ff398b01d148797e92e20e71b137884"
+    }
+  ],
+  "hardware_tested": false,
+  "wifi_library": "installed framework",
+  "wifi_library_sha256": "8d7d516c440759da5e380e78faa29b5d9bdbe2d68dcc76f23a32d632a1489cc3",
+  "diagnostic_elf": {
+    "file": "figlicious-4Fig-0.1.0-beta.10-XiaoC5-firmware.elf",
+    "bytes": 19489696,
+    "sha256": "70b7a2364fa9871e72645744b0d1d4b6da7c78dc6373cb166e8d7abd69a8a47d"
+  }
+}
