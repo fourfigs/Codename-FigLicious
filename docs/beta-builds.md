@@ -16,3 +16,7 @@ The `onefig` environment builds the compact XIAO ESP32-C5 OLED/button profile;
 firmware and component images in their respective `.pio/build/` directories
 and do not overwrite existing beta packages. Neither target has been
 hardware-tested.
+
+`pio run -e cyd28-2usb` builds the separate two-USB CYD profile. It assumes
+an ST7789 display; an absent SD card or GPS receiver is supported. It does
+not package or overwrite existing beta images, and requires hardware testing.

@@ -15,6 +15,11 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(FIGLICIOUS_CYD28_2USB)
+#include <esp_bt.h>
+#include <esp32-hal-bt.h>
+#include "xpt2046_bitbang.h"
+#endif
 
 #include "app_state.h"
 #include "version.h"
@@ -64,6 +69,9 @@ struct RawTouch {
 BoardPins pins;
 AppState app;
 WardriverUI ui;
+#if defined(FIGLICIOUS_CYD28_2USB)
+SPIClass displaySpi(HSPI);
+#endif
 #if defined(FIGLICIOUS_LITTLE_PIG)
 LittlePigUI littleUi;
 ButtonInput buttonInput;
@@ -174,6 +182,9 @@ void pollGps() {
 }
 
 uint16_t xptRead(uint8_t command) {
+#if defined(FIGLICIOUS_CYD28_2USB)
+  return readXpt2046(pins.touchCs, pins.touchSck, pins.touchMosi, pins.touchMiso, command);
+#else
   SPI.beginTransaction(SPISettings(2000000, MSBFIRST, SPI_MODE0));
   digitalWrite(pins.touchCs, LOW);
   SPI.transfer(command);
@@ -182,6 +193,7 @@ uint16_t xptRead(uint8_t command) {
   digitalWrite(pins.touchCs, HIGH);
   SPI.endTransaction();
   return ((value | low) >> 3) & 0x0FFF;
+#endif
 }
 
 RawTouch readRawTouch() {
@@ -534,6 +546,9 @@ void refreshSdDirectory() {
 }
 
 void initializeStorage() {
+#if defined(FIGLICIOUS_CYD28_2USB)
+  SPI.begin(pins.sdSck, pins.sdMiso, pins.sdMosi, -1);
+#endif
   app.sdAvailable = SD.begin(pins.sdCs, SPI, kSdSpiHz, "/sd", 8, false);
   if (!app.sdAvailable) return;
   if (!app.logPath[0]) {
@@ -814,6 +829,18 @@ void initializeRadios() {
   }
 
   // BLE scan mode remains passive; Classic Bluetooth is not available on C5.
+#if defined(FIGLICIOUS_CYD28_2USB)
+  const esp_err_t releaseResult = esp_bt_mem_release(ESP_BT_MODE_CLASSIC_BT);
+  if (releaseResult != ESP_OK) {
+    Serial.printf("Unable to release unused Classic Bluetooth memory: %s\n", esp_err_to_name(releaseResult));
+    return;
+  }
+  if (!btStartMode(BT_MODE_BLE)) {
+    Serial.println("BLE controller initialization failed");
+    return;
+  }
+  Serial.printf("BLE startup: free heap %u bytes\n", ESP.getFreeHeap());
+#endif
   if (!BLEDevice::init("FIGlicious")) {
     Serial.println("BLE initialization failed");
     return;
@@ -847,6 +874,10 @@ void initializeSharedBusPins() {
   if (pins.nrfCe >= 0) { pinMode(pins.nrfCe, OUTPUT); digitalWrite(pins.nrfCe, LOW); }
 #if defined(FIGLICIOUS_LITTLE_PIG)
   SPI.begin(pins.spiSck, pins.spiMiso, pins.spiMosi, -1);
+#elif defined(FIGLICIOUS_CYD28_2USB)
+  pinMode(pins.touchSck, OUTPUT); digitalWrite(pins.touchSck, LOW);
+  pinMode(pins.touchMosi, OUTPUT); digitalWrite(pins.touchMosi, LOW);
+  pinMode(pins.touchMiso, INPUT);
 #endif
 }
 
@@ -985,8 +1016,13 @@ void setup() {
   pinMode(pins.buzzer, OUTPUT); digitalWrite(pins.buzzer, LOW); app.beepAvailable = true;
   if (!app.headless && !littleUi.draw(app, true)) { app.headless = true; Serial.println("OLED communication failed / headless mode"); }
 #else
+#if defined(FIGLICIOUS_CYD28_2USB)
+  app.headless = !ui.begin(displaySpi, pins);
+  Serial.println(app.headless ? "Display initialization failed" : "ST7789 configured / display not verified");
+#else
   app.headless = !ui.begin(SPI, pins);
   Serial.println(app.headless ? "No display detected / headless mode" : "ST7796 display detected");
+#endif
   ui.drawLoading(app, 1);
 #endif
   initializeStorage();

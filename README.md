@@ -147,6 +147,8 @@ pio run -e wardriver -t upload
 I do not call an image flashable until the build completes successfully. I have not tested this firmware on connected hardware. The existing wardriver target predates the proposed buzzer assignment; it is not evidence that buzzer support has been implemented.
 One Fig — compact OLED target
 Run `pio run -e onefig` for the XIAO ESP32-C5 OLED/button build. Run `pio run -e cyd28` for the single-USB ESP32-2432S028R 2.8-inch display build. Both outputs require physical hardware verification.
+
+For the two-USB ESP32-2432S028, use `pio run -e cyd28-2usb`. This profile assumes an ST7789 and does not verify its identity over SPI. Its built-in display, touch, and SD card use separate wiring; GPS on GPIO35 and the SD card are optional. These pins cannot all match the XIAO Piglet pinout. The two-USB profile and BLE memory changes require hardware testing.
 SDK and library policy
 The default 4 Fig configuration selects the project-local Wi-Fi archive; the One Fig and CYD targets use the installed framework library. Local configuration may differ. Local SDK patches and radio transmission still require physical testing.
 Versioned beta builds

@@ -4,7 +4,7 @@
 
 struct BoardPins {
 #if defined(FIGLICIOUS_CYD28)
-  // ESP32-2432S028R (single USB, ILI9341, XPT2046). GPIO35 is input-only.
+  // ESP32-2432S028R. GPIO35 is input-only.
   int8_t spiSck = 14, spiMiso = 12, spiMosi = 13;
   int8_t tftCs = 15, tftDc = 2, tftReset = -1, tftBacklight = 21;
   int8_t touchCs = 33, touchIrq = 36;

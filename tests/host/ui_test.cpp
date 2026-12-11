@@ -34,12 +34,25 @@ static void gpsTests() {
   puts("GPS: checksums, empty fields, no fix, UTC, hemispheres, bounds passed");
 }
 #if defined(FIGLICIOUS_CYD28)
+#if defined(FIGLICIOUS_CYD28_2USB)
+#include "xpt2046_bitbang.h"
+#endif
 int main() {
   gpsTests();
   SPIClass spi; BoardPins pins; WardriverUI ui; AppState app;
   spi.dcPin = pins.tftDc;
+#if defined(FIGLICIOUS_CYD28_2USB)
+  spi.displayId = 0;
+  const uint16_t sample = 0x5ab << 3;
+  for (int i=0; i<16; ++i) hostReadBits[i] = (sample >> (15-i)) & 1;
+  hostReadIndex = 0;
+  assert(readXpt2046(pins.touchCs,pins.touchSck,pins.touchMosi,pins.touchMiso,0xd0)==0x5ab);
+  assert(hostReadIndex==16 && hostPins[pins.touchCs]==HIGH && hostPins[pins.touchSck]==LOW);
+#else
   spi.displayId = 0x9341;
+#endif
   assert(ui.begin(spi, pins));
+  assert(hostPins[pins.tftBacklight] == HIGH);
   const size_t initialWrites = spi.writes;
   assert(ui.draw(app, true));
   assert(spi.writes - initialWrites == 320 * 240);

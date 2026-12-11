@@ -58,7 +58,10 @@ bool WardriverUI::begin(SPIClass& spi, const BoardPins& pins) {
 
   // The shared bus is initialized once here; touch, SD, and radios can reuse it.
   spi_->begin(pins_.spiSck, pins_.spiMiso, pins_.spiMosi, -1);
-#if defined(FIGLICIOUS_FORCE_DISPLAY)
+#if defined(FIGLICIOUS_CYD28_2USB)
+  // This board profile uses a write-only ST7789 interface.
+  displayDetected_ = true;
+#elif defined(FIGLICIOUS_FORCE_DISPLAY)
   displayDetected_ = true;  // For display modules without a connected SDO line.
 #else
   // ST7796S RDID4: dummy byte, 00, 77, 96. All other devices stay deselected.
@@ -124,7 +127,21 @@ void WardriverUI::commandData(uint8_t cmd, const uint8_t* bytes, size_t count) {
 }
 
 void WardriverUI::initDisplay() {
-#if defined(FIGLICIOUS_CYD28)
+#if defined(FIGLICIOUS_CYD28_2USB)
+  command(0x01);
+  delay(150);
+  command(0x11);
+  delay(120);
+  const uint8_t madctl = 0x68;
+  commandData(0x36, &madctl, 1);
+  const uint8_t pixelFormat = 0x55;
+  commandData(0x3A, &pixelFormat, 1);
+  command(0x20);
+  command(0x13);
+  command(0x29);
+  delay(120);
+  fillScreen(C_BG);
+#elif defined(FIGLICIOUS_CYD28)
   command(0x01); // ILI9341 software reset.
   delay(150);
   command(0x11); // Sleep out.
