@@ -34,12 +34,32 @@ bool LittlePigUI::begin(TwoWire& wire, const BoardPins& pins) {
   wire_ = &wire;
   detected_ = false;
   address_ = 0;
-  if (!wire_->begin(pins.oledSda, pins.oledScl, 100000)) { wire_ = nullptr; return false; }
+  lastI2cError_ = 0;
+  if (busStarted_) { wire_->end(); busStarted_ = false; }
+  // A warm reset can leave a display halfway through an I2C byte. Release
+  // the bus with open-drain clock pulses before probing it again.
+  pinMode(pins.oledSda, INPUT_PULLUP);
+  pinMode(pins.oledScl, INPUT_PULLUP);
+  delayMicroseconds(5);
+  if (digitalRead(pins.oledSda) == LOW) {
+    for (uint8_t i = 0; i < 9 && digitalRead(pins.oledSda) == LOW; ++i) {
+      digitalWrite(pins.oledScl, LOW); pinMode(pins.oledScl, OUTPUT);
+      delayMicroseconds(5);
+      pinMode(pins.oledScl, INPUT_PULLUP); delayMicroseconds(5);
+    }
+    digitalWrite(pins.oledSda, LOW); pinMode(pins.oledSda, OUTPUT);
+    delayMicroseconds(5);
+    pinMode(pins.oledScl, INPUT_PULLUP); delayMicroseconds(5);
+    pinMode(pins.oledSda, INPUT_PULLUP); delayMicroseconds(5);
+  }
+  if (!wire_->begin(pins.oledSda, pins.oledScl, 100000)) { lastI2cError_ = 255; wire_ = nullptr; return false; }
+  busStarted_ = true;
   wire_->setTimeOut(30);
   for (uint8_t address = 0x3c; address <= 0x3d && !detected_; ++address) {
     for (uint8_t attempt = 0; attempt < 3 && !detected_; ++attempt) {
       wire_->beginTransmission(address);
-      detected_ = wire_->endTransmission() == 0;
+      lastI2cError_ = wire_->endTransmission();
+      detected_ = lastI2cError_ == 0;
       if (detected_) address_ = address;
       else delay(10);
     }
@@ -58,7 +78,8 @@ bool LittlePigUI::begin(TwoWire& wire, const BoardPins& pins) {
 bool LittlePigUI::command(uint8_t value) {
   if (!wire_) return false;
   wire_->beginTransmission(address_); wire_->write(0x00); wire_->write(value);
-  return wire_->endTransmission() == 0;
+  lastI2cError_ = wire_->endTransmission();
+  return lastI2cError_ == 0;
 }
 void LittlePigUI::clear() { memset(buffer_, 0, sizeof(buffer_)); }
 void LittlePigUI::pixel(int16_t x, int16_t y, bool on) {
@@ -90,7 +111,8 @@ bool LittlePigUI::flush() {
     for (uint8_t x = 0; x < 128; x += 16) {
       wire_->beginTransmission(address_); wire_->write(0x40);
       for (uint8_t i = 0; i < 16; ++i) wire_->write(buffer_[page * 128 + x + i]);
-      if (wire_->endTransmission() != 0) return false;
+      lastI2cError_ = wire_->endTransmission();
+      if (lastI2cError_ != 0) return false;
     }
   }
   return true;
@@ -133,9 +155,19 @@ bool LittlePigUI::draw(const AppState& state, bool force) {
     text(3, 48, "VENDOR HINT ONLY");
   } else if (state.noticeUntilMs && static_cast<int32_t>(state.noticeUntilMs - millis()) > 0) {
     chrome("NOTICE", state); text(2, 30, state.notice);
-  } else if (!state.labAcknowledged && page_ != Page::Settings) {
-    chrome("AUTHORIZED USE", state); pig(4, 25); text(34, 25, "LAB USE LOCKED");
-    text(34, 34, "OPEN WEB SETUP"); text(34, 43, "CONFIRM FIRST");
+  } else if (!state.labAcknowledged) {
+    if (page_ == Page::Wifi24) {
+      chrome("WIFI SETUP", state);
+      text(2, 25, "JOIN FIGLICIOUS");
+      text(2, 35, "FIGNEWTONS-SETUP");
+      text(2, 45, "OPEN 192.168.4.1");
+      text(2, 55, "PRESS: LAB SCREEN");
+    } else {
+      chrome("AUTHORIZED USE", state);
+      text(2, 25, "FOR LAB USE ONLY");
+      text(2, 36, state.labCheckboxChecked ? "HOLD AGAIN: CONFIRM" : "HOLD 1S: REVIEW");
+      text(2, 48, "PRESS: WIFI SETUP");
+    }
   } else if (page_ == Page::Pigotchi) {
     chrome("PIGOTCHI", state); pig(4, 27); text(34, 28, state.pigMood, 2);
     snprintf(line, sizeof(line), "LV %u  KNOWN %lu", state.pigLevel, static_cast<unsigned long>(state.knownDevices)); text(3, 49, line);

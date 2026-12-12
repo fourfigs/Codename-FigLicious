@@ -6,6 +6,7 @@
 class TwoWire {
  public:
   bool begin(int sda, int scl, uint32_t frequency) { sdaPin=sda; sclPin=scl; hz=frequency; return beginOk; }
+  void end() {}
   void setTimeOut(uint16_t timeout) { timeoutMs=timeout; }
   void beginTransmission(uint8_t address) { lastAddress=address; ++transmissions; }
   size_t write(uint8_t value) { ++writes; data.push_back(value); return 1; }

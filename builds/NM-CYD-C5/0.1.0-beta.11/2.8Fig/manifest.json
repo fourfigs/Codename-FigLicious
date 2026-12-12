@@ -1,0 +1,56 @@
+{
+  "product": "FIGlicious",
+  "edition": "NM-CYD-C5",
+  "version": "0.1.0-beta.11",
+  "board": "figlicious-esp32c5-nm-cyd",
+  "profile": "audit-beta",
+  "flash_size": "16MB",
+  "source_sha256": "9d449cfdff804796c3d7c37373f4f66dbd063ff61386e44de213b3142577c880",
+  "platform": "1.1.0",
+  "packages": {
+    "framework-arduinoespressif32": "3.3.7",
+    "framework-arduinoespressif32-libs": "5.5.0+sha.87912cd291",
+    "toolchain-riscv32-esp": "14.2.0+20251107",
+    "tool-esptoolpy": "5.6.0"
+  },
+  "artifacts": [
+    {
+      "file": "figlicious-2.8Fig-0.1.0-beta.11-NM-CYD-C5-bootloader.bin",
+      "offset": "0x2000",
+      "bytes": 20656,
+      "sha256": "38f12301d758372950eb4be812bbe9ac3d66542635475e4f33a053ae2b54769d"
+    },
+    {
+      "file": "figlicious-2.8Fig-0.1.0-beta.11-NM-CYD-C5-partitions.bin",
+      "offset": "0x8000",
+      "bytes": 3072,
+      "sha256": "bd0f7954aca2ef7d925ee21aaa1f3dc8822d1d6ce5cbbd26a135e5886bfff6ce"
+    },
+    {
+      "file": "figlicious-2.8Fig-0.1.0-beta.11-NM-CYD-C5-boot_app0.bin",
+      "offset": "0xe000",
+      "bytes": 8192,
+      "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
+    },
+    {
+      "file": "figlicious-2.8Fig-0.1.0-beta.11-NM-CYD-C5-firmware.bin",
+      "offset": "0x10000",
+      "bytes": 1810576,
+      "sha256": "ce121101bf27bde903ae4102185c3fe13c531a6af2deca21e59cbd2a20d89fd0"
+    },
+    {
+      "file": "figlicious-2.8Fig-0.1.0-beta.11-NM-CYD-C5-merged.bin",
+      "offset": "0x0",
+      "bytes": 1876112,
+      "sha256": "429776110eddb5a0af327306c0a52d69f9cd87c14bc989a6d79cc0176757d14c"
+    }
+  ],
+  "hardware_tested": false,
+  "wifi_library": "project-local ESP32-C5",
+  "wifi_library_sha256": "8d7d516c440759da5e380e78faa29b5d9bdbe2d68dcc76f23a32d632a1489cc3",
+  "diagnostic_elf": {
+    "file": "figlicious-2.8Fig-0.1.0-beta.11-NM-CYD-C5-firmware.elf",
+    "bytes": 19480188,
+    "sha256": "71bdaee72d5b4c840c86a6e81abcf8e000660000ccdbf46141a14f3b2585b9cc"
+  }
+}

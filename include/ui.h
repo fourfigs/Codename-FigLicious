@@ -88,7 +88,9 @@ class WardriverUI {
   void drawSetup(const AppState& state);
   void drawDetail(const AppState& state);
   void drawTattle(const AppState& state, const ContactObservation& target);
+  void drawLoadingFrame(const AppState& state, uint8_t completedStages);
   void drawFrame(const AppState& state);
+  void flushStrip();
   void selectContact(const ContactObservation& contact, bool foxhunt);
   const ContactObservation* selectedContact(const AppState& state) const;
   void cycleReconnectScope(const AppState& state, const ContactObservation& contact);

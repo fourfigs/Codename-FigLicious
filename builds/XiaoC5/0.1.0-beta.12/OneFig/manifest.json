@@ -1,0 +1,56 @@
+{
+  "product": "FIGlicious",
+  "edition": "One Fig",
+  "version": "0.1.0-beta.12",
+  "board": "seeed-xiao-esp32-c5",
+  "profile": "audit-beta",
+  "flash_size": "8MB",
+  "source_sha256": "27f53d2ff8dbea79ed31d41b826f5fb8ff39252b6120d5b66ca7b3feb3b121a0",
+  "platform": "1.1.0",
+  "packages": {
+    "framework-arduinoespressif32": "3.3.7",
+    "framework-arduinoespressif32-libs": "5.5.0+sha.87912cd291",
+    "toolchain-riscv32-esp": "14.2.0+20251107",
+    "tool-esptoolpy": "5.6.0"
+  },
+  "artifacts": [
+    {
+      "file": "figlicious-OneFig-0.1.0-beta.12-XiaoC5-bootloader.bin",
+      "offset": "0x2000",
+      "bytes": 20656,
+      "sha256": "0529beb06e1f31d75a0ca600427cd28f8dd7d1772591bf161243a01cdecaed5b"
+    },
+    {
+      "file": "figlicious-OneFig-0.1.0-beta.12-XiaoC5-partitions.bin",
+      "offset": "0x8000",
+      "bytes": 3072,
+      "sha256": "1d9cca96de0fe07ad7fc0648b9878ddecd9ce565e38b589ad20fea698ed4c80c"
+    },
+    {
+      "file": "figlicious-OneFig-0.1.0-beta.12-XiaoC5-boot_app0.bin",
+      "offset": "0xe000",
+      "bytes": 8192,
+      "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
+    },
+    {
+      "file": "figlicious-OneFig-0.1.0-beta.12-XiaoC5-firmware.bin",
+      "offset": "0x10000",
+      "bytes": 1829376,
+      "sha256": "5659fa0d5ab9bc9d5445c644a7c03b29964a98cf9748e9e41bee387757ea5966"
+    },
+    {
+      "file": "figlicious-OneFig-0.1.0-beta.12-XiaoC5-merged.bin",
+      "offset": "0x0",
+      "bytes": 1894912,
+      "sha256": "6df6c0e311ccd3f932f24cf6ed3ed9aa9ef8dc078743be5139c9b91b8a9d7eb7"
+    }
+  ],
+  "hardware_tested": false,
+  "wifi_library": "project-local ESP32-C5",
+  "wifi_library_sha256": "8d7d516c440759da5e380e78faa29b5d9bdbe2d68dcc76f23a32d632a1489cc3",
+  "diagnostic_elf": {
+    "file": "figlicious-OneFig-0.1.0-beta.12-XiaoC5-firmware.elf",
+    "bytes": 20198772,
+    "sha256": "6800bb488cea06d17b25e5b01c675935728b477bbd66b06dd31bffef56b1775a"
+  }
+}

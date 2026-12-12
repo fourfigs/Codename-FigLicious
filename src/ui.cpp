@@ -512,9 +512,18 @@ void WardriverUI::drawCyberBackdrop() {
 }
 
 void WardriverUI::drawLoading(const AppState& state, uint8_t completed) {
-  if (!displayDetected_) return;
-  if (!spi_) return;
+  if (!displayDetected_ || !spi_) return;
   completed = std::min<uint8_t>(completed, 4);
+  for (stripY_ = 0; stripY_ < kHeight; stripY_ += kStripHeight) {
+    drawLoadingFrame(state, completed);
+    flushStrip();
+    yield();
+  }
+  stripY_ = -1;
+  dirty_ = true;
+}
+
+void WardriverUI::drawLoadingFrame(const AppState& state, uint8_t completed) {
   fillScreen(C_BG);
   for (int16_t y = 8; y < 320; y += 16) fillRect(0, y, 480, 1, C_PANEL_DARK);
   drawCircle(240, 76, 52, C_LINE);
@@ -527,7 +536,7 @@ void WardriverUI::drawLoading(const AppState& state, uint8_t completed) {
   const char* names[] = {"DISPLAY", "MICRO SD", "GPS UART", "WIFI + BLE"};
   const char* status[] = {"READY", state.sdAvailable ? "READY" : "NO CARD",
                           state.gps.receiverDetected ? "ONLINE" : "LISTENING",
-                          state.wifiReady && state.bleAvailable ? "READY" : "CHECK"};
+                          state.wifiReady ? (state.bleAvailable ? "READY" : "WIFI OK") : "CHECK"};
   for (uint8_t i = 0; i < 4; ++i) {
     const int16_t x = 20 + i * 116;
     const bool done = i < completed;
@@ -538,7 +547,6 @@ void WardriverUI::drawLoading(const AppState& state, uint8_t completed) {
   fillRect(32, 263, 416, 4, C_LINE);
   fillRect(32, 263, completed * 104, 4, C_CYAN);
   textCenter(0, 286, 480, completed == 4 ? "FIG ONLINE / READY TO SCAN" : "BOOTING FIGLICIOUS", C_MUTED, C_BG);
-  dirty_ = true;
 }
 
 void WardriverUI::drawChrome(const AppState& state) {
@@ -1001,6 +1009,15 @@ bool WardriverUI::draw(const AppState& state, bool force) {
   }
   for (stripY_ = 0; stripY_ < kHeight; stripY_ += kStripHeight) {
     drawFrame(state);
+    flushStrip();
+    yield();
+  }
+  stripY_ = -1;
+  dirty_ = false; lastDrawMs_ = frameMs_;
+  return true;
+}
+
+void WardriverUI::flushStrip() {
 #if defined(FIGLICIOUS_CYD28) || defined(FIGLICIOUS_NM_C5_CYD)
     const int16_t py = stripY_ * kPhysicalHeight / kHeight;
     constexpr int16_t scaledHeight = kStripHeight * kPhysicalHeight / kHeight;
@@ -1015,11 +1032,6 @@ bool WardriverUI::draw(const AppState& state, bool force) {
     addressWindow(0, stripY_, kWidth, kStripHeight);
     pushPixels(strip_, kWidth * kStripHeight);
 #endif
-    yield();
-  }
-  stripY_ = -1;
-  dirty_ = false; lastDrawMs_ = frameMs_;
-  return true;
 }
 
 UiAction WardriverUI::handleTouch(uint16_t x, uint16_t y, uint32_t heldMs, const AppState& state) {

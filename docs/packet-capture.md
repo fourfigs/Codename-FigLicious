@@ -4,7 +4,7 @@
 
 The target is the Seeed XIAO ESP32-C5, the combined ST7796S/XPT2046/microSD module, and an ATGM336H GPS connected by its TX line to D7/GPIO12 at 9600 baud. All display, touch and SD operations stay on the main task because they share SPI. The Wi-Fi callback copies frames to a queue; it never writes to SD or draws the screen.
 
-The 4 Fig audit beta links the project-local `updated-lib/libnet80211.a`. The native target monitor can request a short deauthentication transmission test for an observed client. Raw received frames are still recorded separately from transmit attempts. PMKID association probing is not implemented.
+The 4 Fig audit beta links the validated project-local ESP32-C5 Wi-Fi archive. The native target monitor can request a short deauthentication transmission test for an observed client. Raw received frames are still recorded separately from transmit attempts. PMKID association probing is not implemented.
 
 See [versioned beta builds](beta-builds.md) for the current build process and output layout. The old `release/figlicious.bin` predates these source changes. Physical-device behavior remains unverified.
 

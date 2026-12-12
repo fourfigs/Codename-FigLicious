@@ -18,10 +18,10 @@ if not destination.exists() or destination.read_text() != header:
     destination.write_text(header)
 
 files = [root / "VERSION", root / "platformio.ini"]
-for folder in ("src", "include", "scripts", "web", "boards"):
+for folder in ("src", "include", "scripts", "web", "boards", "updated-lib"):
     files.extend(p for p in (root / folder).rglob("*") if p.is_file()
                  and "__pycache__" not in p.parts and p.suffix != ".pyc"
-                 and p.name not in ("pig_web_asset.h", "pio_wifi_library.py"))
+                 and p.name != "pig_web_asset.h")
 digest = hashlib.sha256()
 for path in sorted(files):
     digest.update(path.relative_to(root).as_posix().encode() + b"\0")

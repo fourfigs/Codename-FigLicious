@@ -16,7 +16,7 @@ Browser dashboard	Existing implementation	Shared dashboard intended
 Firmware status	Builds; hardware behavior unverified	Builds; hardware behavior unverified
 
 
-4 Fig and One Fig are hardware editions, not independent semantic version numbers. The default 4 Fig configuration selects the project-local Wi-Fi archive; the One Fig target uses the installed framework library, which may be locally patched.
+4 Fig and One Fig are hardware editions, not independent semantic version numbers. The ESP32-C5 targets link the validated project-local Wi-Fi archive; the two-USB 2.8-inch CYD links the installed ESP32 archive.
 
 The following descriptions of touchscreen firmware features refer to the existing 4 Fig source unless explicitly identified as One Fig features.
 
@@ -37,18 +37,18 @@ Open a Wi-Fi contact and choose TARGET & MONITOR to hold its channel. Cycle the 
 
 Hidden networks appear by BSSID until a name is observed; the revealed name stays bold and violet. Network markers use gold for starred favorites, amber for entries matching the saved OUI watch list, blue for partial handshake evidence, green for full M1–M4 evidence, pink for PMKID, and violet for PMKID plus full evidence. The local dashboard can star APs and edit the OUI list. Multiple markers can appear together. The scanner uses a new random locally administered Wi-Fi station MAC on each boot and records that observer MAC with captures.
 
-See [packet capture details](docs/packet-capture.md) for the log schema, timing, resource limits and interpretation. Captures are independent of the 100-contact UI cache. The 0.1.0-beta.4 source builds; physical-device operation remains unverified.
+See [packet capture details](docs/packet-capture.md) for the log schema, timing, resource limits and interpretation. Captures are independent of the 100-contact UI cache. Physical-device operation remains unverified.
 4 Fig headless startup
 At boot, the firmware reads the ST7796S display ID. If no supported display responds, it skips touch calibration and enables the web UI automatically. Failed touch calibration also falls back to headless mode. Saved trusted Wi-Fi credentials are tried first. With no saved network, or after a 20-second connection timeout, the setup hotspot starts:
 - Network: Figlicious
 - Password: FigNewtons-Setup (case sensitive)
 - Setup address: http://192.168.4.1/
 - Browser login: FIG / Newtons (case sensitive)
-In Connection & captures, confirm lab use and save the trusted network. After joining it, open the hostname shown in the browser's connection message. USB serial at 115200 baud also prints the address. The browser uses the same login in setup, headless, and screen modes. The setup hotspot is for configuration; scanning requires joining trusted Wi-Fi and confirming lab use.
+On a display equipped board, confirm lab use, open SETUP, and switch FIGLICIOUS WEB WIFI on. In Connection & captures, save the trusted network. After joining it, open the hostname shown in the browser's connection message. USB serial at 115200 baud also prints the address. The browser uses the same login in setup, headless, and screen modes. The setup hotspot is for configuration; dashboard scanning controls become available after setup and lab-use confirmation.
 
 Automatic screen detection requires TFT SDO connected to the shared D9/GPIO9 MISO line. A display without read-back cannot be distinguished from an absent display; add -DFIGLICIOUS_FORCE_DISPLAY to PlatformIO build_flags for an existing write-only screen installation. No extra detection pin is assigned. GPS is optional. Without SD, setup and live scanning work, but captures, saved history and observation logs are unavailable. Physical headless operation remains unverified.
 
-One Fig uses an SSD1306 OLED and button instead of the TFT and touchscreen. It enables browser-based setup and lab-use confirmation, including when the OLED is unavailable. Physical operation has not been tested.
+One Fig uses an SSD1306 OLED and button instead of the TFT and touchscreen. Its web Wi-Fi starts automatically at boot, including when the OLED is unavailable. The OLED status `W:AP WEB:ON` means the setup hotspot is active; `W:ON WEB:ON` means it joined the saved trusted Wi-Fi. With no saved network, or after a 20-second failed connection, join `Figlicious` using `FigNewtons-Setup`, then open `http://192.168.4.1/` and log in as `FIG` / `Newtons`. Before lab use is confirmed, a short button press alternates between the lab notice and Wi-Fi setup instructions. Hold the button for one second to review the lab confirmation, then hold it again for one second to confirm. The web setup can also confirm lab use. Save a trusted Wi-Fi network in **Connection & captures**. The setup hotspot then closes; reconnect your phone or computer to that trusted network. USB serial at 115200 baud prints the dashboard address after the device joins it. The firmware retries OLED detection after a failed startup probe. Physical operation has not been tested.
 Hardware pinout
 Both editions preserve the existing SD SPI, GPS UART and proposed buzzer assignments. The pin numbers below follow my existing XIAO ESP32-C5 design reference; no existing TFT, touch, SD or GPS signal is remapped on 4 Fig. One Fig replaces the TFT and touch hardware with an OLED and a button.
 XIAO pin	GPIO	4 Fig	One Fig
@@ -150,11 +150,11 @@ I do not call an image flashable until the build completes successfully. I have 
 One Fig — compact OLED target
 Run `pio run -e onefig` for the XIAO ESP32-C5 OLED/button build.
 
-For the 2.8 Newtons ESP32-2432S028 with Micro USB and USB C, run `pio run -e cyd28`. This profile assumes an ST7789 panel; `cyd28-ili9341` is available for ILI9341 batches. The display, touch and SD card have separate wiring, and an optional GPS connects with its TX to GPIO35. With no GPS receiver the UI and scanning continue without a location fix. Without SD, scanning still works but PCAP and logs are unavailable. `cyd28-2usb` remains an alias for `cyd28`.
+For the 2.8 Newtons ESP32-2432S028 with Micro USB and USB C, run `pio run -e cyd28`. This profile assumes an ST7789 panel; `cyd28-ili9341` is available for ILI9341 batches. The display, touch and SD card have separate wiring, and an optional GPS connects with its TX to GPIO35. With no GPS receiver the UI and scanning continue without a location fix. Without SD, scanning still works but PCAP and logs are unavailable. `cyd28-2usb` remains an alias for `cyd28`. The two-USB CYD build starts Wi-Fi without BLE because the installed Bluedroid stack panicked during boot on the connected board. BLE can be built for further testing with `-DFIGLICIOUS_CYD28_ENABLE_BLE=1`; its startup is not verified.
 
 After the ESP32-2432S028 build, `pio run -e nm-c5-cyd` builds 2.8 Newtons for the NM-CYD-C5. Its display, touch and SD slot share SPI2; optional GPS TX connects to GPIO5. This target uses the ST7789 panel and 16 MB flash profile. Both 2.8 Newtons targets require physical display, touch, SD, GPS and radio checks.
 SDK and library policy
-The build targets use the installed framework Wi-Fi library. The project-local `updated-lib/libnet80211.a` currently fails the linker archive format check; the 4 Fig package records the checksum of the installed archive instead. Local SDK patches and radio transmission still require physical testing.
+The ESP32-C5 targets use `updated-lib/libnet80211.a`, validated as a RISC-V archive before linking. The ESP32 CYD uses the installed framework archive for its different processor. Packaging checks the selected archive and records its checksum. Radio behavior still requires physical testing.
 Versioned beta builds
 The single version source is VERSION. Run `pio run -e wardriver` for 4 Fig. See [beta build notes](docs/beta-builds.md) for target-specific outputs.
 

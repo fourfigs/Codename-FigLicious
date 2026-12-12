@@ -15,7 +15,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
-#if defined(FIGLICIOUS_CYD28_2USB)
+#if defined(FIGLICIOUS_CYD28_2USB) && defined(FIGLICIOUS_CYD28_ENABLE_BLE)
 #include <esp_bt.h>
 #include <esp32-hal-bt.h>
 #include "cyd_ble_observations.h"
@@ -103,7 +103,7 @@ char nmeaLine[128] = {};
 size_t nmeaLength = 0;
 bool wifiScanPending = false;
 std::atomic<bool> bleResultsReady{false};
-#if defined(FIGLICIOUS_CYD28_2USB)
+#if defined(FIGLICIOUS_CYD28_2USB) && defined(FIGLICIOUS_CYD28_ENABLE_BLE)
 CydBleObservations cydBleObservations;
 class CydBleCallbacks : public BLEAdvertisedDeviceCallbacks {
   void onResult(BLEAdvertisedDevice device) override {
@@ -675,6 +675,9 @@ void processWifiResults(int16_t count) {
 }
 
 void startBleScan() {
+#if defined(FIGLICIOUS_CYD28_2USB) && !defined(FIGLICIOUS_CYD28_ENABLE_BLE)
+  return;
+#else
   if (!bleScan || !app.scanningEnabled || !app.labAcknowledged || app.captureChannel || app.reconnectActive || app.tattle.active) return;
 #if defined(FIGLICIOUS_LITTLE_PIG)
   if (app.bluetoothEnabled) return;
@@ -690,9 +693,13 @@ void startBleScan() {
     bleResultsReady.store(true, std::memory_order_release);
   }, false);
   if (app.bleScanFailed) app.bleScanInProgress = false;
+#endif
 }
 
 void pollBleScan() {
+#if defined(FIGLICIOUS_CYD28_2USB) && !defined(FIGLICIOUS_CYD28_ENABLE_BLE)
+  return;
+#else
   if (!app.bleScanInProgress) return;
   if (!bleResultsReady.exchange(false, std::memory_order_acquire)) {
     if (millis() - bleStartedMs > 12000) {
@@ -729,6 +736,7 @@ void pollBleScan() {
   bleScan->clearResults();
   app.bleScanInProgress = false;
   lastScanRequest = millis();
+#endif
 }
 
 void pollWifiScan() {
@@ -740,6 +748,9 @@ void pollWifiScan() {
   if (result == WIFI_SCAN_FAILED) {
     app.wifiScanFailed = true;
     WiFi.scanDelete();
+#if defined(FIGLICIOUS_CYD28_2USB)
+    Serial.printf("CYD Wi-Fi scan failed; heap %u bytes\n", ESP.getFreeHeap());
+#endif
     startBleScan();
     return;
   }
@@ -747,6 +758,10 @@ void pollWifiScan() {
   if (app.scanningEnabled) processWifiResults(result);
   WiFi.scanDelete();
   ++app.scanCount;
+#if defined(FIGLICIOUS_CYD28_2USB)
+  Serial.printf("CYD Wi-Fi scan %lu: %d networks, heap %u bytes\n",
+                static_cast<unsigned long>(app.scanCount), result, ESP.getFreeHeap());
+#endif
   startBleScan();
 }
 
@@ -914,6 +929,13 @@ void initializeRadios() {
   }
 
   // BLE scan mode remains passive; Classic Bluetooth is not available on C5.
+#if defined(FIGLICIOUS_CYD28_2USB) && !defined(FIGLICIOUS_CYD28_ENABLE_BLE)
+  // This ESP32/Arduino Bluedroid build panics in BTU_StartUp with little heap
+  // left after Wi-Fi and SD startup. Keep Wi-Fi discovery available by default.
+  Serial.printf("CYD Wi-Fi %s; BLE disabled after Bluedroid boot panic; heap %u bytes\n",
+                app.wifiReady ? "ready" : "failed", ESP.getFreeHeap());
+  return;
+#else
 #if defined(FIGLICIOUS_CYD28_2USB)
   const esp_err_t releaseResult = esp_bt_mem_release(ESP_BT_MODE_CLASSIC_BT);
   if (releaseResult != ESP_OK) {
@@ -941,6 +963,7 @@ void initializeRadios() {
     bleScan->setWindow(80);
     app.bleAvailable = true;
   }
+#endif
 }
 
 void initializeGps() {
@@ -971,13 +994,27 @@ void initializeSharedBusPins() {
 }
 
 void refreshUi() {
+#if defined(FIGLICIOUS_LITTLE_PIG)
+  if (app.headless) {
+    static uint32_t lastOledRetryMs = 0;
+    if (millis() - lastOledRetryMs < 3000) return;
+    lastOledRetryMs = millis();
+    if (!littleUi.begin(Wire, pins)) {
+      Serial.printf("OneFig OLED retry failed: I2C status %u\n", littleUi.lastI2cError());
+      return;
+    }
+    app.headless = false;
+    Serial.printf("OneFig OLED recovered at 0x%02X\n", littleUi.address());
+  }
+#else
   if (app.headless) return;
+#endif
   if (millis() - lastUiDraw < kUiRefreshMs) return;
   lastUiDraw = millis();
 #if defined(FIGLICIOUS_LITTLE_PIG)
   if (!littleUi.draw(app)) {
     app.headless = true;
-    Serial.println("OLED communication failed / headless mode");
+    Serial.printf("OLED communication failed / headless mode: I2C status %u\n", littleUi.lastI2cError());
     if (app.bluetoothEnabled && !BleWebBridge::disable(app))
       Serial.println("Failed to disable BLE after OLED failure");
   }
@@ -1020,6 +1057,24 @@ void savePiezoSettings() {
 void pollButton() {
   const ButtonEvent event = buttonInput.update(digitalRead(pins.button) == LOW, millis());
   if (event == ButtonEvent::None) return;
+  Serial.printf("OneFig button event %u on GPIO %d\n", static_cast<unsigned>(event), pins.button);
+  if (!app.labAcknowledged) {
+    if (event == ButtonEvent::ShortPress) {
+      littleUi.nextSetupPage();
+      piezo.cue(PiezoCue::Button);
+    } else if (event == ButtonEvent::LongPress || event == ButtonEvent::SettingsHold) {
+      if (!app.labCheckboxChecked) {
+        app.labCheckboxChecked = true;
+        if (littleUi.page() == LittlePigUI::Page::Wifi24) littleUi.nextSetupPage();
+      } else {
+        saveLabAcknowledgement();
+        app.labCheckboxChecked = false;
+      }
+      piezo.cue(PiezoCue::Button);
+    }
+    lastUiDraw = 0;
+    return;
+  }
   if (event == ButtonEvent::ShortPress) {
     if (littleUi.page() == LittlePigUI::Page::Settings) littleUi.nextSetting();
     else littleUi.nextPage();
@@ -1098,10 +1153,11 @@ void setup() {
   initializeSharedBusPins();
 #if defined(FIGLICIOUS_LITTLE_PIG)
   app.headless = !littleUi.begin(Wire, pins);
-  if (app.headless) Serial.println("No OLED detected / headless mode");
+  if (app.headless) Serial.printf("No OLED detected / headless mode: I2C status %u\n", littleUi.lastI2cError());
   else Serial.printf("OLED responding at 0x%02X (SSD1306 driver)\n", littleUi.address());
   pinMode(pins.button, INPUT_PULLUP);
   buttonInput.reset(digitalRead(pins.button) == LOW, millis());
+  Serial.printf("OneFig button GPIO %d initial %s\n", pins.button, buttonInput.pressed() ? "pressed" : "released");
   pinMode(pins.buzzer, OUTPUT); digitalWrite(pins.buzzer, LOW); app.beepAvailable = true;
   if (!app.headless && !littleUi.draw(app, true)) { app.headless = true; Serial.println("OLED communication failed / headless mode"); }
 #else

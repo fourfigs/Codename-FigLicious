@@ -29,6 +29,8 @@ static void buttonTests() {
 
 static void configurationAndUiTests() {
   BoardPins pins;
+  for (int& level : hostReadBits) level = HIGH;
+  hostReadIndex = 0;
   assert(pins.oledSda==1 && pins.oledScl==0 && pins.sdCs==23 && pins.buzzer==24);
   assert(pins.button==11 && pins.gpsRx==12 && pins.spiSck==8 && pins.spiMiso==9 && pins.spiMosi==10);
   assert(pins.tftCs==-1 && pins.tftDc==-1 && pins.touchCs==-1);

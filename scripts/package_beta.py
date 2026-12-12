@@ -9,18 +9,30 @@ import tempfile
 
 
 def package(source, target, env):
+    # cyd28-2usb is an upload alias for cyd28. Its separate build directory
+    # produces a different ELF, so it must not replace the canonical package.
+    if env.subst("$PIOENV") == "cyd28-2usb":
+        return
     root = Path(env.subst("$PROJECT_DIR"))
     version = env["PIG_BETA_VERSION"]
     profiles = {
         "wardriver": ("XiaoC5", "4Fig", "4 Fig", "seeed-xiao-esp32-c5", "esp32c5", 8),
         "onefig": ("XiaoC5", "OneFig", "One Fig", "seeed-xiao-esp32-c5", "esp32c5", 8),
         "cyd28": ("CYD28", "2USB", "2.8 Fig (two USB)", "figlicious-esp32-cyd28", "esp32", 4),
-        "cyd28-2usb": ("CYD28", "2USB", "2.8 Fig (two USB)", "figlicious-esp32-cyd28", "esp32", 4),
         "nm-c5-cyd": ("NM-CYD-C5", "2.8Fig", "NM-CYD-C5", "figlicious-esp32c5-nm-cyd", "esp32c5", 16),
     }
     family, directory, edition, board, chip, flash_mb = profiles[env.subst("$PIOENV")]
     framework_lib = Path(env.PioPlatform().get_package_dir("framework-arduinoespressif32-libs")) / chip / "lib/libnet80211.a"
-    framework_lib_sha256 = hashlib.sha256(framework_lib.read_bytes()).hexdigest()
+    wifi_lib = root / "updated-lib/libnet80211.a" if chip == "esp32c5" else framework_lib
+    wifi_library = "project-local ESP32-C5" if chip == "esp32c5" else "installed framework"
+    if not wifi_lib.is_file():
+        raise RuntimeError(str(wifi_lib) + " is missing")
+    wifi_lib_bytes = wifi_lib.read_bytes()
+    if not wifi_lib_bytes.startswith(b"!<arch>\n"):
+        raise RuntimeError(str(wifi_lib) + " is not a linker archive")
+    wifi_lib_sha256 = hashlib.sha256(wifi_lib_bytes).hexdigest()
+    if chip == "esp32c5" and wifi_lib_sha256 != env.get("PIG_NET80211_SHA256"):
+        raise RuntimeError("The linked ESP32-C5 Wi-Fi archive changed during the build")
     output = root / "builds" / family / version / directory
     output.parent.mkdir(parents=True, exist_ok=True)
     prefix = "figlicious-" + directory + "-" + version + "-" + family
@@ -70,8 +82,8 @@ def package(source, target, env):
         manifest = {"product": "FIGlicious", "edition": edition, "version": version, "board": board,
                     "profile": "audit-beta", "flash_size": str(flash_mb) + "MB", "source_sha256": env["PIG_SOURCE_SHA256"],
                     "platform": json.loads((Path(env.PioPlatform().get_dir()) / "platform.json").read_text())["version"], "packages": packages, "artifacts": artifacts,
-                    "hardware_tested": False, "wifi_library": "installed framework",
-                    "wifi_library_sha256": framework_lib_sha256, "diagnostic_elf": diagnostic}
+                    "hardware_tested": False, "wifi_library": wifi_library,
+                    "wifi_library_sha256": wifi_lib_sha256, "diagnostic_elf": diagnostic}
         manifest_text = json.dumps(manifest, indent=2) + "\n"
         if (output / "manifest.json").exists() and (output / "manifest.json").read_text() != manifest_text:
             raise RuntimeError("Packaged inputs or binaries changed; increment VERSION instead of replacing this beta")
