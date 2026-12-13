@@ -1,6 +1,6 @@
 # FIGlicious
 
-**Friendlyish Information Gathering is Delicious.** FIGlicious runs on the Seeed Studio XIAO ESP32-C5. The touchscreen edition is **4 Fig**; the planned compact OLED edition is **One Fig**.
+**Friendlyish Information Gathering is Delicious.** FIGlicious runs on the Seeed Studio XIAO ESP32-C5. The touchscreen edition is **4 Fig**; the compact OLED edition is **One Fig**.
 
 The firmware uses only observations reported by connected hardware. A missing GPS fix, SD card, or radio receiver is shown as unavailable instead of being replaced with sample data.
 Hardware editions
@@ -13,40 +13,42 @@ Storage	SPI full-size SD slot on the display assembly	Separate six-pin SPI SD mo
 GPS	ATGM336H, receive-only UART	ATGM336H, receive-only UART
 Audio	Proposed two-pin passive piezo buzzer	Proposed two-pin passive piezo buzzer
 Browser dashboard	Existing implementation	Shared dashboard intended
-Firmware status	0.1.0-beta.4 builds; active radio behavior unverified	Proposed hardware profile; firmware build and hardware unverified
+Firmware status	Builds; hardware behavior unverified	Builds; hardware behavior unverified
 
 
-4 Fig and One Fig are hardware editions, not independent semantic version numbers. The current 4 Fig build links `updated-lib/libnet80211.a` and records its hash in the package manifest.
+4 Fig and One Fig are hardware editions, not independent semantic version numbers. The ESP32-C5 targets link the validated project-local Wi-Fi archive; the two-USB 2.8-inch CYD links the installed ESP32 archive.
 
-The following descriptions of implemented firmware features refer to the existing 4 Fig source unless explicitly identified as One Fig plans.
+The following descriptions of touchscreen firmware features refer to the existing 4 Fig source unless explicitly identified as One Fig features.
 
 The existing 4 Fig on-device UI is implemented in src/ui.cpp. Its cyberpunk pig theme uses a code-drawn mascot, dark purple panels, pink/cyan accents and neon control borders. No external artwork is required. Preview images under docs/ui/pig-*.png use clearly synthetic fixture data. I regenerate those visual previews with bash scripts/preview_ui.sh; that script does not initialize radios or run firmware tests.
 
-FIGlicious adds a local browser dashboard over an existing trusted Wi-Fi connection, with live scan state, selectable AP/client/BLE radar, capture counters and local sighting history. The PIGotchi companion is available from the web tab or by tapping the pig on the 4 Fig native screen. One Fig is intended to expose a compact PIGotchi status page through its OLED and button. Repeated sightings produce review cues with explicit limits; they do not establish that a device is tracking me. See [web UI, PIGotchi and guard details](docs/piglicious-web.md) for connection/setup, persistence, resource limits and hidden-SSID evidence.
+FIGlicious adds a local browser dashboard over an existing trusted Wi-Fi connection, with live scan state, selectable AP/client/BLE radar, capture counters and local sighting history. The PIGotchi companion is available from the web tab or by tapping the pig on the 4 Fig native screen. One Fig has a compact PIGotchi status page on its OLED. Repeated sightings produce review cues with explicit limits; they do not establish that a device is tracking me. See [web UI, PIGotchi and guard details](docs/piglicious-web.md) for connection/setup, persistence, resource limits and hidden-SSID evidence.
 
 [Tattle Tale](docs/tattle-tale.md) adds passive hidden-SSID evidence, manual-reboot/client-reconnection observation windows, per-AP client names and last-observed IPs, and advertised TSF-derived age. Hidden names remain bold and badged in the web UI after recovery. Findings include packet references and observed outcomes; missing traffic is not reported as proof of failure. Reboots remain manual.
 Radio-use confirmation
 The radio interface is designed for lab use only. Before I start a radio scan, I must check the box and press Confirm:
 I confirm I will use this device only in a lab or on systems I am authorized to assess. Active reconnect tests are manually started and record received authentication evidence.
 
-The confirmation is saved on the device. Scanning stays locked until confirmed. Discovery and Tattle Tale observation are passive. The 4 Fig target monitor offers a bounded reconnect transmission for a selected AP/client; the device records attempts separately from received evidence. The build links the local radio archive. Hardware transmission has not been verified.
+The confirmation is saved on the device. Scanning stays locked until confirmed. Discovery and Tattle Tale observation are passive. The 4 Fig target monitor offers a bounded reconnect transmission for a selected AP/client; the device records attempts separately from received evidence. Hardware transmission has not been verified.
 Packet capture and reconnection logs
 When I start scanning with an SD card mounted, the firmware also records raw received Wi-Fi frames to /capture-NNNNN.pcap and a matching /capture-NNNNN.csv index. The index includes SSID when known, AP/client/transmitter/receiver MACs, the XIAO observer MAC, GPS-derived UTC when fresh, receive uptime, GPS-fix status, the observer location, channel and RSSI. AP-location estimates are separate fields labeled strongest_signal_observer_fix, with their supporting time, RSSI and fix count. They are approximate observation-based estimates, not surveyed AP coordinates. Authentication/association events, visible PMKIDs and EAPOL-Key message hints are marked. Encrypted bytes are preserved as received.
 
-Open a Wi-Fi contact and choose TARGET & MONITOR to hold its channel. Select one observed client or the all-clients option for that AP, then choose RECONNECT + CAPTURE. The test makes at most three attempts over 16 seconds and limits transmit power to 8 dBm, restoring the prior setting afterward. `/reconnect-NNNNN.csv` records attempt results; the normal PCAP/CSV pair preserves received EAPOL, M1–M4 hints, and PMKID evidence from the held channel. An accepted transmit call does not prove the client disconnected or that a complete handshake was captured. TATTLE TALE remains a passive observation window. RESUME SCAN returns to channel discovery.
+Open a Wi-Fi contact and choose TARGET & MONITOR to hold its channel. Cycle the scope through CHANNEL, AP, and observed CLIENT addresses. CHANNEL watches all received traffic on the held channel for 16 seconds without transmitting. AP and CLIENT scopes make at most three reconnect attempts over 16 seconds and limit transmit power to 8 dBm, restoring the prior setting afterward. `/reconnect-NNNNN.csv` records scope and attempt results; the PCAP/CSV pair preserves received EAPOL, M1–M4 hints, and PMKID evidence. An accepted transmit call does not prove a disconnect. A "full" result requires ordered M1–M4 hints for one AP/client pair with matching replay counters; it is still capture evidence, not cryptographic validation. RESUME SCAN returns to channel discovery.
 
-See [packet capture details](docs/packet-capture.md) for the log schema, timing, resource limits and interpretation. Captures are independent of the 100-contact UI cache. The 0.1.0-beta.4 source builds; physical-device operation remains unverified.
+Hidden networks appear by BSSID until a name is observed; the revealed name stays bold and violet. Network markers use gold for starred favorites, amber for entries matching the saved OUI watch list, blue for partial handshake evidence, green for full M1–M4 evidence, pink for PMKID, and violet for PMKID plus full evidence. The local dashboard can star APs and edit the OUI list. Multiple markers can appear together. The scanner uses a new random locally administered Wi-Fi station MAC on each boot and records that observer MAC with captures.
+
+See [packet capture details](docs/packet-capture.md) for the log schema, timing, resource limits and interpretation. Captures are independent of the 100-contact UI cache. Physical-device operation remains unverified.
 4 Fig headless startup
 At boot, the firmware reads the ST7796S display ID. If no supported display responds, it skips touch calibration and enables the web UI automatically. Failed touch calibration also falls back to headless mode. Saved trusted Wi-Fi credentials are tried first. With no saved network, or after a 20-second connection timeout, the setup hotspot starts:
 - Network: Figlicious
 - Password: FigNewtons-Setup (case sensitive)
 - Setup address: http://192.168.4.1/
 - Browser login: FIG / Newtons (case sensitive)
-In Connection & captures, confirm lab use and save the trusted network. After joining it, open the hostname shown in the browser's connection message. USB serial at 115200 baud also prints the address. The browser uses the same login in setup, headless, and screen modes. The setup hotspot is for configuration; scanning requires joining trusted Wi-Fi and confirming lab use.
+On a display equipped board, confirm lab use, open SETUP, and switch FIGLICIOUS WEB WIFI on. In Connection & captures, save the trusted network. After joining it, open the hostname shown in the browser's connection message. USB serial at 115200 baud also prints the address. The browser uses the same login in setup, headless, and screen modes. The setup hotspot is for configuration; dashboard scanning controls become available after setup and lab-use confirmation.
 
 Automatic screen detection requires TFT SDO connected to the shared D9/GPIO9 MISO line. A display without read-back cannot be distinguished from an absent display; add -DFIGLICIOUS_FORCE_DISPLAY to PlatformIO build_flags for an existing write-only screen installation. No extra detection pin is assigned. GPS is optional. Without SD, setup and live scanning work, but captures, saved history and observation logs are unavailable. Physical headless operation remains unverified.
 
-One Fig will use a dedicated OLED hardware profile rather than the ST7796S display-ID and touch-calibration startup path. I intend to retain browser-based setup and lab-use confirmation, including a headless fallback if the OLED is unavailable. This One Fig startup behavior has not been implemented or tested.
+One Fig uses an SSD1306 OLED and button instead of the TFT and touchscreen. Its web Wi-Fi starts automatically at boot, including when the OLED is unavailable. The OLED status `W:AP WEB:ON` means the setup hotspot is active; `W:ON WEB:ON` means it joined the saved trusted Wi-Fi. With no saved network, or after a 20-second failed connection, join `Figlicious` using `FigNewtons-Setup`, then open `http://192.168.4.1/` and log in as `FIG` / `Newtons`. Before lab use is confirmed, a short button press alternates between the lab notice and Wi-Fi setup instructions. Hold the button for one second to review the lab confirmation, then hold it again for one second to confirm. The web setup can also confirm lab use. Save a trusted Wi-Fi network in **Connection & captures**. The setup hotspot then closes; reconnect your phone or computer to that trusted network. USB serial at 115200 baud prints the dashboard address after the device joins it. The firmware retries OLED detection after a failed startup probe. Physical operation has not been tested.
 Hardware pinout
 Both editions preserve the existing SD SPI, GPS UART and proposed buzzer assignments. The pin numbers below follow my existing XIAO ESP32-C5 design reference; no existing TFT, touch, SD or GPS signal is remapped on 4 Fig. One Fig replaces the TFT and touch hardware with an OLED and a button.
 XIAO pin	GPIO	4 Fig	One Fig
@@ -96,7 +98,7 @@ SDA	D0 / GPIO1	I²C data
 SCL	D1 / GPIO0	I²C clock
 
 
-The intended OLED is approximately 0.96 inches, 128×64 pixels, with an SSD1306 controller and I²C address 0x3C as initial assumptions. I will confirm the actual controller, resolution, address and pull-ups before choosing the final driver configuration. SH1106 is another possible controller; it requires the corresponding display driver. U8g2 is the proposed graphics library. The I²C bus must be explicitly configured for GPIO1 SDA and GPIO0 SCL; the initial clock is 100 kHz.
+The OLED driver assumes a 128×64 SSD1306 and probes I²C addresses 0x3C and 0x3D at 100 kHz. An I²C response does not identify the controller; an SH1106 needs a different driver. Confirm the controller, resolution, address, wiring and pull-ups on the actual module. The yellow/blue coloring alone does not identify its controller.
 Six-pin SPI SD module
 SD module pin	XIAO ESP32-C5
 CS	D4 / GPIO23
@@ -114,15 +116,19 @@ Signal	D6 / GPIO11
 Ground	GND
 
 
-The button uses INPUT_PULLUP with an active-low pressed state. For a four-leg tactile switch, I use contacts on opposite electrical sides of the switch. The planned firmware uses debouncing and mutually exclusive press events so a long press does not also trigger a short-press action.
-Gesture	Proposed action
+The button uses INPUT_PULLUP with an active-low pressed state. For a four-leg tactile switch, I use contacts on opposite electrical sides of the switch. The firmware debounces mutually exclusive press events.
+Gesture	Action
 Short press	Cycle OLED pages
 Double press	Toggle buzzer mute
 Long press (approximately 1 second)	Start or pause authorized scanning after lab-use confirmation
 Extended press (approximately 3 seconds)	Open settings
 
 
-Planned OLED pages include PIGotchi and system status, 2.4 GHz Wi-Fi, 5 GHz Wi-Fi, BLE, GPS and satellite status, and SD/capture status. These are proposed interface features, not claims of implemented functionality.
+The OLED pages show PIGotchi, Wi-Fi, BLE discovery, GPS, and SD/capture status. The upper 16 pixels show Wi-Fi, WebUI, Bluetooth, SD, GPS and battery status; battery is unavailable until a monitor is installed. In settings, short presses select Sound, Bluetooth, or Exit; a one-second hold activates the selection. Bluetooth is off at boot, and enabling it pauses BLE discovery until disabled.
+
+Bluetooth pairing requires the PIN shown on the OLED and an encrypted, authenticated connection. The BLE service `34edb0a1-2764-42bd-a706-c612878dc9e1` exposes the WebUI URL at characteristic `34edb0a2-2764-42bd-a706-c612878dc9e1`. A companion app can read it after pairing; no companion app is included. The phone must also connect to the device's WebUI over Wi-Fi, and the URL can be empty until the WebUI is ready.
+
+The passive piezo plays distinct startup, new-network, WebUI-visit, error and OUI-match cues. Sound can be disabled in settings or muted with a double press. HTTP Basic authentication has no login event, so the WebUI sound approximates sign-in with a rate-limited authenticated dashboard visit. The OUI list in `src/contact_store.cpp` is empty until specific prefixes are supplied. A match is only a vendor hint, not proof of a camera, drone or threat. The five-press gesture is unassigned.
 Shared GPS and buzzer wiring
 Component pin	XIAO ESP32-C5	Notes
 GPS TX	D7 / GPIO12	UART RX; initial baud rate 9600
@@ -141,12 +147,16 @@ pio run -e wardriver
 The resulting application image is .pio/build/wardriver/firmware.bin. To flash from PlatformIO when the XIAO is connected:
 pio run -e wardriver -t upload
 I do not call an image flashable until the build completes successfully. I have not tested this firmware on connected hardware. The existing wardriver target predates the proposed buzzer assignment; it is not evidence that buzzer support has been implemented.
-One Fig — planned build target
-I intend to add a separate PlatformIO hardware profile (proposed name: little-pig) for the OLED, button and buzzer. It will share the core firmware and use a hardware-specific display and input layer. I will retain wardriver for 4 Fig to avoid breaking the existing build workflow. The One Fig environment name is a proposal; it has not been added to platformio.ini or compiled. No One Fig binary is claimed to exist.
+One Fig — compact OLED target
+Run `pio run -e onefig` for the XIAO ESP32-C5 OLED/button build.
+
+For the 2.8 Newtons ESP32-2432S028 with Micro USB and USB C, run `pio run -e cyd28`. This profile assumes an ST7789 panel; `cyd28-ili9341` is available for ILI9341 batches. The display, touch and SD card have separate wiring, and an optional GPS connects with its TX to GPIO35. With no GPS receiver the UI and scanning continue without a location fix. Without SD, scanning still works but PCAP and logs are unavailable. `cyd28-2usb` remains an alias for `cyd28`. The two-USB CYD build starts Wi-Fi without BLE because the installed Bluedroid stack panicked during boot on the connected board. BLE can be built for further testing with `-DFIGLICIOUS_CYD28_ENABLE_BLE=1`; its startup is not verified.
+
+After the ESP32-2432S028 build, `pio run -e nm-c5-cyd` builds 2.8 Newtons for the NM-CYD-C5. Its display, touch and SD slot share SPI2; optional GPS TX connects to GPIO5. This target uses the ST7789 panel and 16 MB flash profile. Both 2.8 Newtons targets require physical display, touch, SD, GPS and radio checks.
 SDK and library policy
-The current 4 Fig build links the project-local `updated-lib/libnet80211.a` without overwriting the framework package. The archive is kept locally and its SHA-256 is included in the package manifest. The radio patch still requires a physical transmission test.
+The ESP32-C5 targets use `updated-lib/libnet80211.a`, validated as a RISC-V archive before linking. The ESP32 CYD uses the installed framework archive for its different processor. Packaging checks the selected archive and records its checksum. Radio behavior still requires physical testing.
 Versioned beta builds
-The single version source is VERSION (current source 0.1.0-beta.4). Run `pio run -e wardriver` for 4 Fig. Successful builds package versioned individual BIN files, a merged image, SHA-256 checksums, flash offsets, and a source fingerprint in `builds/XiaoC5/<version>/`. See [beta build notes](docs/beta-builds.md).
+The single version source is VERSION. Run `pio run -e wardriver` for 4 Fig. See [beta build notes](docs/beta-builds.md) for target-specific outputs.
 
 Once both profiles are implemented, I intend to distinguish hardware editions in the package path and binary filenames to prevent flashing the wrong configuration. Proposed layout:
 builds/XiaoC5/<version>/
@@ -157,11 +167,10 @@ builds/XiaoC5/<version>/
 Each edition will retain its own individual images, checksums, offsets and source fingerprint. This layout is proposed; the existing packaging scripts have not been changed. Hardware-specific builds use the same SemVer version for the corresponding source release.
 Next steps
 - Confirm the OLED controller, I²C address, SD breakout voltage requirements and passive piezo rating.
-- Add the One Fig hardware profile and compact OLED/button interface.
 - Implement and validate shared buzzer support on both editions.
 - Build and test each edition independently, including startup, GPS, SD, UI and browser fallback.
 - Update packaging to identify each hardware edition and preserve build provenance.
 - Verify reconnect transmission on physical hardware.
 - Add active PMKID/handshake testing.
 - Add a combined handshake and reconnect test.
-The remaining features are planned. Active PMKID association checks and One Fig builds are not in this 4 Fig beta.
+The remaining features are planned. Active PMKID association checks are not in this beta.

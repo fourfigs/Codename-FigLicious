@@ -33,6 +33,65 @@ static void gpsTests() {
   char shortLine[]="$GPRMC*"; assert(!GpsNmea::parse(shortLine,gps,hostMillis));
   puts("GPS: checksums, empty fields, no fix, UTC, hemispheres, bounds passed");
 }
+#if defined(FIGLICIOUS_CYD28)
+#if defined(FIGLICIOUS_CYD28_2USB)
+#include "xpt2046_bitbang.h"
+#endif
+int main() {
+  gpsTests();
+  SPIClass spi; BoardPins pins; WardriverUI ui; AppState app;
+  spi.dcPin = pins.tftDc;
+#if defined(FIGLICIOUS_CYD28_2USB)
+  spi.displayId = 0;
+  const uint16_t sample = 0x5ab << 3;
+  for (int i=0; i<16; ++i) hostReadBits[i] = (sample >> (15-i)) & 1;
+  hostReadIndex = 0;
+  assert(readXpt2046(pins.touchCs,pins.touchSck,pins.touchMosi,pins.touchMiso,0xd0)==0x5ab);
+  assert(hostReadIndex==16 && hostPins[pins.touchCs]==HIGH && hostPins[pins.touchSck]==LOW);
+#else
+  spi.displayId = 0x9341;
+#endif
+  assert(ui.begin(spi, pins));
+  assert(hostPins[pins.tftBacklight] == HIGH);
+  const size_t initialWrites = spi.writes;
+  assert(ui.draw(app, true));
+  assert(spi.writes - initialWrites == 320 * 240);
+  assert(spi.y1 == 239 && spi.x1 == 319);
+  app.labAcknowledged = true;
+  assert(ui.draw(app, true));
+  assert(spi.writes - initialWrites == 2 * 320 * 240);
+  // The SD label must retain every pixel of its 5x7 glyph after scaling.
+  constexpr uint16_t foreground = ((245 & 0xf8) << 8) | ((233 & 0xfc) << 3) | (255 >> 3);
+  constexpr uint16_t background = ((18 & 0xf8) << 8) | ((10 & 0xfc) << 3) | (32 >> 3);
+  const char* s = ui.glyph('S');
+  for (int y = 0; y < 7; ++y)
+    for (int x = 0; x < 5; ++x)
+      assert(spi.pixels[(7 + y) * 480 + 202 + x] ==
+             ((static_cast<uint8_t>(s[x]) & (1U << y)) ? foreground : background));
+  app.scanningEnabled = true;
+  app.contactCount = kMaxContacts;
+  for (uint8_t i = 0; i < app.contactCount; ++i) {
+    auto& contact = app.contacts[i];
+    snprintf(contact.address, sizeof(contact.address), "02:00:00:00:00:%02X", i);
+    snprintf(contact.name, sizeof(contact.name), "TEST %u", i);
+    contact.rssiDbm = -30 - i / 2;
+    contact.lastSeenMs = hostMillis;
+  }
+  const size_t before = spi.writes;
+  assert(ui.draw(app, true) && spi.writes - before == 320 * 240);
+  assert(ui.sortedCount_ == kMaxContacts);
+  assert(ui.radarPoints_[0].x != 0 && ui.radarPoints_[99].y != 0);
+  const char* t = ui.glyph('T');
+  constexpr uint16_t panel = ((28 & 0xf8) << 8) | ((17 & 0xfc) << 3) | (46 >> 3);
+  for (int py = 78; py < 88; ++py) for (int px = 146; px < 152; ++px) {
+    const int glyphX = (px * 480 / 320 - 218) / 2;
+    const int glyphY = (py * 320 / 240 - 104) / 2;
+    assert(spi.pixels[py * 480 + px] ==
+           ((static_cast<uint8_t>(t[glyphX]) & (1U << glyphY)) ? foreground : panel));
+  }
+  puts("CYD UI: native glyphs, strip bounds, and full radar cache passed");
+}
+#else
 int main() {
   gpsTests();
   SPIClass spi; BoardPins pins; WardriverUI ui; AppState app;
@@ -83,6 +142,14 @@ int main() {
   ui.handleTouch(200,299,0,app); assert(ui.sortedContacts(app,ids)==14); // All
   ui.handleTouch(350,299,0,app); ui.handleTouch(350,299,0,app);
   assert(ui.sortedContacts(app,ids)==14 && ids[0]==13);
+  ui.selectContact(app.contacts[0], false);
+  ContactObservation target; char scope[18];
+  assert(ui.selectedWifiTarget(app, target, scope) && !strcmp(scope,"00:00:00:00:00:00"));
+  strcpy(app.labStations[0].bssid, target.address); strcpy(app.labStations[0].address,"02:11:22:33:44:55"); app.labStationCount=1;
+  ui.cycleReconnectScope(app, target); assert(ui.selectedWifiTarget(app, target, scope) && !strcmp(scope,"FF:FF:FF:FF:FF:FF"));
+  ui.cycleReconnectScope(app, target); assert(ui.selectedWifiTarget(app, target, scope) && !strcmp(scope,"02:11:22:33:44:55"));
+  ui.cycleReconnectScope(app, target); assert(ui.selectedWifiTarget(app, target, scope) && !strcmp(scope,"00:00:00:00:00:00"));
+  ui.detail_=false;
   ui.handleTouch(450,254,0,app); assert(ui.contactPage_==1);
   ui.handleTouch(240,120,700,app); assert(ui.detail_ && ui.foxhunting_);
   const auto* selected=ui.selectedContact(app); assert(selected && strcmp(selected->address,app.contacts[10].address)==0);
@@ -108,3 +175,4 @@ int main() {
   for (int tab=0;tab<6;++tab) { ui.handleTouch(tab*80+20,55,0,app); ui.draw(app,true); }
   puts("UI: loading, strip bounds, gate, controls, paging, sorting, identity, all screens passed");
 }
+#endif

@@ -8,8 +8,8 @@ Visual previews use the explicit `?demo=1` mode, which never fetches a device AP
 
 ## Connect to an existing trusted Wi-Fi network
 
-1. With a screen, confirm lab use and pause scanning. Wait for the current asynchronous scan to finish. Headless startup skips touch calibration and automatically enables web Wi-Fi.
-2. With a screen, open SETUP and enable **FIGLICIOUS WEB WIFI**. With no saved network, the device starts a password-protected setup hotspot. Its name is `Figlicious` and password is `FigNewtons-Setup` (case sensitive).
+1. On 4 Fig, confirm lab use, pause scanning, wait for the current asynchronous scan to finish, then open SETUP and enable **FIGLICIOUS WEB WIFI**. One Fig starts web Wi-Fi automatically at boot; it has no touchscreen SETUP switch. Its OLED shows `W:AP WEB:ON` when the setup hotspot is active and `W:ON WEB:ON` when connected to trusted Wi-Fi. Headless startup also enables web Wi-Fi automatically.
+2. With no saved trusted network, or after a 20-second failed connection, the device starts a password-protected setup hotspot. Its name is `Figlicious` and password is `FigNewtons-Setup` (case sensitive).
 3. Join that hotspot and open `http://192.168.4.1/`. Log in as `FIG` with `Newtons` (case sensitive). Confirm lab use in **Connection & captures** if not already confirmed.
 4. In **Connection & captures**, enter the trusted network's SSID/password. The device leaves the setup hotspot and joins that network.
 5. Join the same trusted network. Use the hostname shown in the browser connection message or the address printed over USB serial at 115200 baud or displayed in SETUP. The dashboard login remains `FIG` / `Newtons`. Start or pause scanning from the dashboard or device.

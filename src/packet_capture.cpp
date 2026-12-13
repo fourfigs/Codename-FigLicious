@@ -3,6 +3,7 @@
 #include "contact_store.h"
 #include "client_facts.h"
 #include "tattle_tale.h"
+#include "handshake_evidence.h"
 
 #include <Arduino.h>
 #include <SD.h>
@@ -14,7 +15,11 @@
 
 namespace PacketCapture {
 namespace {
+#if defined(FIGLICIOUS_CYD28)
+constexpr size_t kSnaplen = 4096;   // ESP32 sig_len is 12 bits; keep the no-PSRAM queue small.
+#else
 constexpr size_t kSnaplen = 16384;  // full C5 MPDU length (14-bit dump_len)
+#endif
 constexpr uint32_t kFreshMs = 4000;
 struct Anchor {
   uint64_t sampledUs = 0, utcUs = 0;
@@ -57,12 +62,42 @@ struct NetworkName {
 };
 NetworkName names[64];
 uint8_t nextName = 0;
+struct ExchangeRecord {
+  char bssid[18] = {}, station[18] = {};
+  HandshakeEvidence evidence;
+  uint32_t lastMs = 0;
+};
+ExchangeRecord exchanges[24];
+
+bool completeExchange(const WifiFrame::Info& info, uint32_t nowMs) {
+  if (!info.keyMessage || !info.bssid[0] || !info.station[0]) return false;
+  ExchangeRecord* chosen = nullptr;
+  for (auto& item : exchanges) {
+    if (!strcasecmp(item.bssid, info.bssid) && !strcasecmp(item.station, info.station)) { chosen = &item; break; }
+    if (!chosen && !item.bssid[0]) chosen = &item;
+  }
+  if (!chosen) {
+    chosen = &exchanges[0];
+    for (auto& item : exchanges) if (nowMs - item.lastMs > nowMs - chosen->lastMs) chosen = &item;
+  }
+  if (strcasecmp(chosen->bssid, info.bssid) || strcasecmp(chosen->station, info.station)) {
+    *chosen = ExchangeRecord{};
+    strlcpy(chosen->bssid, info.bssid, sizeof(chosen->bssid));
+    strlcpy(chosen->station, info.station, sizeof(chosen->station));
+  }
+  chosen->lastMs = nowMs;
+  return chosen->evidence.observe(info.keyMessage, info.replayCounter, nowMs);
+}
 
 void receive(void* buffer, wifi_promiscuous_pkt_type_t type) {
   if (!accepting.load(std::memory_order_acquire) || !buffer || type == WIFI_PKT_MISC) return;
   const auto* packet = static_cast<const wifi_promiscuous_pkt_t*>(buffer);
-  // C5 exposes dump_len: the available MPDU bytes, excluding FCS.
+#if defined(FIGLICIOUS_CYD28)
+  // ESP32 sig_len includes the four-byte FCS, which the PCAP omits.
+  const unsigned length = packet->rx_ctrl.sig_len >= 4 ? packet->rx_ctrl.sig_len - 4 : 0;
+#else
   const unsigned length = packet->rx_ctrl.dump_len;
+#endif
   if (packet->rx_ctrl.rx_state || length < 10) { dropped.fetch_add(1, std::memory_order_relaxed); return; }
   const unsigned write = head.load(std::memory_order_relaxed);
   const unsigned next = (write + 1) % queueSlots;
@@ -115,7 +150,7 @@ bool openFiles(AppState& state, bool utc) {
   // Little-endian PCAP 2.4, microsecond timestamps, LINKTYPE_IEEE802_11, no FCS.
   const uint8_t header[] = {0xd4,0xc3,0xb2,0xa1,2,0,4,0,0,0,0,0,0,0,0,0};
   if (pcap.write(header, sizeof(header)) != sizeof(header) || !write32(pcap, kSnaplen) || !write32(pcap, 105)) return false;
-  const char* columns = "packet,uptime_us,clock,utc,epoch_us,gps_fix,fix_age_ms,observer_latitude,observer_longitude,ssid,ssid_hex,ssid_source,bssid,station_mac,transmitter,receiver,channel,rssi_dbm,type,subtype,event,protected,retry,sequence,reason,status,eapol_key_message_hint,key_info,replay_counter,key_data_encrypted,pmkids,malformed,captured_length,original_length,dropped_total,focus_session,focus_bssid,focus_station,focus_match,probe_station,probe_match,observer_mac,ap_est_latitude,ap_est_longitude,ap_location_method,ap_est_rssi_dbm,ap_location_fixes,ap_est_uptime_us,ap_est_utc,ap_est_fix_age_ms,ssid_hidden,ssid_resolved,ssid_reveal_evidence,ap_tsf_us\n";
+  const char* columns = "packet,uptime_us,clock,utc,epoch_us,gps_fix,fix_age_ms,observer_latitude,observer_longitude,ssid,ssid_hex,ssid_source,bssid,station_mac,transmitter,receiver,channel,rssi_dbm,type,subtype,event,protected,retry,sequence,reason,status,eapol_key_message_hint,key_info,replay_counter,key_data_encrypted,pmkids,malformed,captured_length,original_length,dropped_total,focus_session,focus_scope,focus_bssid,focus_station,focus_match,probe_station,probe_match,observer_mac,ap_est_latitude,ap_est_longitude,ap_location_method,ap_est_rssi_dbm,ap_location_fixes,ap_est_uptime_us,ap_est_utc,ap_est_fix_age_ms,ssid_hidden,ssid_resolved,ssid_reveal_evidence,ap_tsf_us\n";
   if (indexFile.print(columns) != strlen(columns)) return false;
   fileUtc = utc; packetNumber = 0;
   return true;
@@ -202,6 +237,20 @@ void writeFrame(AppState& state, const Frame& frame) {
     ContactStore::observe(state, ContactProtocol::Wifi, true, name, info.station, info.bssid, frame.rssi, frame.channel, WifiSecurity::Unknown);
   }
   ClientFacts::received(state, info, frame.bytes, frame.length);
+  if (attributable && (info.keyMessage || info.pmkidCount)) {
+    int apIndex = -1;
+    for (uint8_t i = 0; i < state.contactCount; ++i)
+      if (state.contacts[i].protocol == ContactProtocol::Wifi && !state.contacts[i].isClient &&
+          !strcasecmp(state.contacts[i].address, info.bssid)) { apIndex = i; break; }
+    if (apIndex < 0) apIndex = ContactStore::observe(state, ContactProtocol::Wifi, false, ssid, info.bssid, "", frame.rssi, frame.channel, WifiSecurity::Unknown);
+    const bool full = completeExchange(info, uint32_t(frame.uptimeUs / 1000));
+    if (apIndex >= 0) {
+      auto& ap = state.contacts[apIndex];
+      if (info.keyMessage) ap.handshakeMask |= uint8_t(1U << (info.keyMessage - 1));
+      if (full) ap.fullHandshakeObserved = true;
+      if (info.pmkidCount) ap.pmkidObserved = true;
+    }
+  }
   if (attributable && info.station[0]) {
     int found = -1;
     for (uint8_t i = 0; i < state.labStationCount; ++i)
@@ -219,13 +268,14 @@ void writeFrame(AppState& state, const Frame& frame) {
     state.labStations[found].lastSeenMs = millis();
   }
   if ((!pcap || fileUtc != frame.hasUtc) && !openFiles(state, frame.hasUtc)) { fail(state); return; }
-  const bool targetAp = state.monitoringActive &&
+  const bool targetAp = state.monitoringActive && state.monitorScope != ReconnectScope::Channel &&
       (!strcasecmp(info.bssid, state.monitorBssid) || !strcasecmp(info.transmitter, state.monitorBssid) || !strcasecmp(info.receiver, state.monitorBssid));
   const bool allClients = !strcasecmp(state.monitorStation, "FF:FF:FF:FF:FF:FF");
   const bool targetClient = state.monitoringActive && !allClients &&
       (!strcasecmp(info.station, state.monitorStation) || !strcasecmp(info.transmitter, state.monitorStation) || !strcasecmp(info.receiver, state.monitorStation));
   const bool apBeacon = info.type == 0 && info.subtype == 8 && targetAp;
-  const bool focusMatch = state.monitoringActive && ((targetAp && (allClients || targetClient || apBeacon)) || (info.type == 1 && targetClient));
+  const bool focusMatch = state.monitoringActive && (state.monitorScope == ReconnectScope::Channel ? frame.channel == state.captureChannel :
+      ((targetAp && (allClients || targetClient || apBeacon)) || (info.type == 1 && targetClient)));
   const bool probeMatch = state.pmkidProbeActive && targetAp &&
       (!strcasecmp(info.station, state.pmkidProbeStation) || !strcasecmp(info.transmitter, state.pmkidProbeStation) || !strcasecmp(info.receiver, state.pmkidProbeStation));
   bool ok = write32(pcap, frame.timestampUs / 1000000) && write32(pcap, frame.timestampUs % 1000000) &&
@@ -252,6 +302,7 @@ void writeFrame(AppState& state, const Frame& frame) {
   row += info.malformed ? ",1," : ",0,";
   row += String(frame.length) + ',' + String(frame.originalLength) + ',' + String(dropped.load(std::memory_order_relaxed)) + ',';
   if (state.monitoringActive) row += String(state.monitorSession);
+  row += ','; if (state.monitoringActive) row += state.monitorScope == ReconnectScope::Channel ? "channel" : state.monitorScope == ReconnectScope::Ap ? "ap" : "client";
   row += ','; if (state.monitoringActive) row += state.monitorBssid;
   row += ','; if (state.monitoringActive) row += state.monitorStation;
   row += focusMatch ? ",1," : ",0,";

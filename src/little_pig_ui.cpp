@@ -24,6 +24,7 @@ uint16_t glyph(char c) {
     case '.': return 0x0002; case ':': return 0x0410; case '/': return 0x1248;
     case '+': return 0x05D0; case '%': return 0x52A5; case '?': return 0x72C2;
     case '!': return 0x2492; case '(': return 0x2911; case ')': return 0x4494;
+    case '>': return 0x4494;
     default: return 0;
   }
 }
@@ -31,24 +32,54 @@ uint16_t glyph(char c) {
 
 bool LittlePigUI::begin(TwoWire& wire, const BoardPins& pins) {
   wire_ = &wire;
-  wire_->begin(pins.oledSda, pins.oledScl, 100000);
-  for (uint8_t attempt = 0; attempt < 3 && !detected_; ++attempt) {
-    wire_->beginTransmission(kAddress);
-    detected_ = wire_->endTransmission() == 0;
-    if (!detected_) delay(10);
+  detected_ = false;
+  address_ = 0;
+  lastI2cError_ = 0;
+  if (busStarted_) { wire_->end(); busStarted_ = false; }
+  // A warm reset can leave a display halfway through an I2C byte. Release
+  // the bus with open-drain clock pulses before probing it again.
+  pinMode(pins.oledSda, INPUT_PULLUP);
+  pinMode(pins.oledScl, INPUT_PULLUP);
+  delayMicroseconds(5);
+  if (digitalRead(pins.oledSda) == LOW) {
+    for (uint8_t i = 0; i < 9 && digitalRead(pins.oledSda) == LOW; ++i) {
+      digitalWrite(pins.oledScl, LOW); pinMode(pins.oledScl, OUTPUT);
+      delayMicroseconds(5);
+      pinMode(pins.oledScl, INPUT_PULLUP); delayMicroseconds(5);
+    }
+    digitalWrite(pins.oledSda, LOW); pinMode(pins.oledSda, OUTPUT);
+    delayMicroseconds(5);
+    pinMode(pins.oledScl, INPUT_PULLUP); delayMicroseconds(5);
+    pinMode(pins.oledSda, INPUT_PULLUP); delayMicroseconds(5);
+  }
+  if (!wire_->begin(pins.oledSda, pins.oledScl, 100000)) { lastI2cError_ = 255; wire_ = nullptr; return false; }
+  busStarted_ = true;
+  wire_->setTimeOut(30);
+  for (uint8_t address = 0x3c; address <= 0x3d && !detected_; ++address) {
+    for (uint8_t attempt = 0; attempt < 3 && !detected_; ++attempt) {
+      wire_->beginTransmission(address);
+      lastI2cError_ = wire_->endTransmission();
+      detected_ = lastI2cError_ == 0;
+      if (detected_) address_ = address;
+      else delay(10);
+    }
   }
   if (!detected_) { wire_ = nullptr; return false; }
   const uint8_t init[] = {0xae,0xd5,0x80,0xa8,0x3f,0xd3,0x00,0x40,0x8d,0x14,
-                          0x20,0x00,0xa1,0xc8,0xda,0x12,0x81,0x8f,0xd9,0xf1,
+                          0x20,0x02,0xa1,0xc8,0xda,0x12,0x81,0x8f,0xd9,0xf1,
                           0xdb,0x40,0xa4,0xa6,0xaf};
-  for (uint8_t value : init) command(value);
-  clear(); flush(); dirty_ = true;
+  for (uint8_t value : init) if (!command(value)) { detected_ = false; wire_ = nullptr; return false; }
+  clear();
+  if (!flush()) { detected_ = false; wire_ = nullptr; return false; }
+  dirty_ = true;
   return true;
 }
 
-void LittlePigUI::command(uint8_t value) {
-  if (!wire_) return;
-  wire_->beginTransmission(kAddress); wire_->write(0x00); wire_->write(value); wire_->endTransmission();
+bool LittlePigUI::command(uint8_t value) {
+  if (!wire_) return false;
+  wire_->beginTransmission(address_); wire_->write(0x00); wire_->write(value);
+  lastI2cError_ = wire_->endTransmission();
+  return lastI2cError_ == 0;
 }
 void LittlePigUI::clear() { memset(buffer_, 0, sizeof(buffer_)); }
 void LittlePigUI::pixel(int16_t x, int16_t y, bool on) {
@@ -73,21 +104,33 @@ void LittlePigUI::pig(int16_t x, int16_t y) {
   rect(x + 7, y + 10, 10, 6); pixel(x + 7, y + 7); pixel(x + 16, y + 7);
   pixel(x + 10, y + 12); pixel(x + 14, y + 12);
 }
-void LittlePigUI::flush() {
-  if (!wire_) return;
+bool LittlePigUI::flush() {
+  if (!wire_) return false;
   for (uint8_t page = 0; page < 8; ++page) {
-    command(0xb0 | page); command(0x00); command(0x10);
+    if (!command(0xb0 | page) || !command(0x00) || !command(0x10)) return false;
     for (uint8_t x = 0; x < 128; x += 16) {
-      wire_->beginTransmission(kAddress); wire_->write(0x40);
+      wire_->beginTransmission(address_); wire_->write(0x40);
       for (uint8_t i = 0; i < 16; ++i) wire_->write(buffer_[page * 128 + x + i]);
-      wire_->endTransmission();
+      lastI2cError_ = wire_->endTransmission();
+      if (lastI2cError_ != 0) return false;
     }
   }
+  return true;
 }
 void LittlePigUI::chrome(const char* title, const AppState& state) {
-  text(1, 1, "FIGLICIOUS"); text(87, 1, state.scanningEnabled ? "SCAN" : "PAUSE");
-  for (int x = 0; x < 128; ++x) pixel(x, 7);
-  text(1, 10, title);
+  char status[33];
+  snprintf(status, sizeof(status), "W:%s WEB:%s BT:%s",
+           state.webConnected ? "ON" : state.webProvisioning ? "AP" : "--",
+           state.webEnabled ? "ON" : "--",
+           state.bluetoothConnected ? "LINK" : state.bluetoothEnabled ? "ON" : "--");
+  text(0, 0, status);
+  char power[8];
+  if (state.batteryAvailable) snprintf(power, sizeof(power), "%u%%", state.batteryPercent);
+  else snprintf(power, sizeof(power), "--");
+  snprintf(status, sizeof(status), "SD:%s GPS:%s BAT:%s",
+           state.sdAvailable ? "OK" : "--", state.gps.hasFix ? "FIX" : "--", power);
+  text(0, 8, status);
+  text(1, 18, title);
 }
 void LittlePigUI::nextPage() {
   const uint8_t current = static_cast<uint8_t>(page_);
@@ -101,11 +144,32 @@ bool LittlePigUI::draw(const AppState& state, bool force) {
   if (!force && !dirty_ && millis() - lastDrawMs_ < 250) return true;
   clear();
   char line[32];
-  if (!state.labAcknowledged) {
-    chrome("AUTHORIZED USE", state); pig(4, 25); text(34, 25, "LAB USE LOCKED");
-    text(34, 34, "OPEN WEB SETUP"); text(34, 43, "CONFIRM FIRST");
+  if (state.bluetoothPinVisible) {
+    chrome("BLUETOOTH PAIRING", state);
+    text(3, 29, "ENTER PIN");
+    snprintf(line, sizeof(line), "%06lu", static_cast<unsigned long>(state.bluetoothPasskey));
+    text(3, 42, line, 2);
+  } else if (state.ouiAlertUntilMs && static_cast<int32_t>(state.ouiAlertUntilMs - millis()) > 0) {
+    chrome("OUI MATCH", state);
+    text(3, 30, state.ouiAlertLabel);
+    text(3, 48, "VENDOR HINT ONLY");
+  } else if (state.noticeUntilMs && static_cast<int32_t>(state.noticeUntilMs - millis()) > 0) {
+    chrome("NOTICE", state); text(2, 30, state.notice);
+  } else if (!state.labAcknowledged) {
+    if (page_ == Page::Wifi24) {
+      chrome("WIFI SETUP", state);
+      text(2, 25, "JOIN FIGLICIOUS");
+      text(2, 35, "FIGNEWTONS-SETUP");
+      text(2, 45, "OPEN 192.168.4.1");
+      text(2, 55, "PRESS: LAB SCREEN");
+    } else {
+      chrome("AUTHORIZED USE", state);
+      text(2, 25, "FOR LAB USE ONLY");
+      text(2, 36, state.labCheckboxChecked ? "HOLD AGAIN: CONFIRM" : "HOLD 1S: REVIEW");
+      text(2, 48, "PRESS: WIFI SETUP");
+    }
   } else if (page_ == Page::Pigotchi) {
-    chrome("PIGOTCHI", state); pig(4, 24); text(34, 22, state.pigMood, 2);
+    chrome("PIGOTCHI", state); pig(4, 27); text(34, 28, state.pigMood, 2);
     snprintf(line, sizeof(line), "LV %u  KNOWN %lu", state.pigLevel, static_cast<unsigned long>(state.knownDevices)); text(3, 49, line);
   } else if (page_ == Page::Wifi24 || page_ == Page::Wifi5) {
     const bool five = page_ == Page::Wifi5; chrome(five ? "WIFI 5 GHZ" : "WIFI 2.4 GHZ", state);
@@ -123,8 +187,16 @@ bool LittlePigUI::draw(const AppState& state, bool force) {
     chrome("SD AND CAPTURE", state); text(2, 23, state.sdAvailable ? (state.logWriteFailed ? "SD WRITE ERROR" : "SD READY") : "SD NOT FOUND", 2);
     snprintf(line, sizeof(line), "FRAMES %lu", static_cast<unsigned long>(state.capturedFrames)); text(2, 47, line); text(2, 56, state.captureActive ? "CAPTURE ACTIVE" : "CAPTURE IDLE");
   } else {
-    chrome("SETTINGS", state); text(2, 22, state.beepEnabled ? "PIEZO ENABLED" : "PIEZO DISABLED");
-    text(2, 33, state.beepMuted ? "MUTED" : "SOUND ON"); text(2, 47, "DOUBLE: MUTE"); text(2, 56, "SHORT: EXIT");
+    chrome("SETTINGS", state);
+    snprintf(line, sizeof(line), "%c SOUND %s", setting_ == 0 ? '>' : ' ',
+             !state.beepEnabled ? "OFF" : state.beepMuted ? "MUTED" : "ON");
+    text(2, 27, line);
+    snprintf(line, sizeof(line), "%c BLUETOOTH %s", setting_ == 1 ? '>' : ' ',
+             state.bluetoothEnabled ? "ON" : "OFF");
+    text(2, 37, line);
+    text(2, 47, setting_ == 2 ? "> EXIT" : "  EXIT");
+    text(2, 57, "SHORT:NEXT HOLD:SET");
   }
-  flush(); dirty_ = false; lastDrawMs_ = millis(); return true;
+  if (!flush()) { detected_ = false; wire_ = nullptr; return false; }
+  dirty_ = false; lastDrawMs_ = millis(); return true;
 }

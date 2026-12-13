@@ -9,11 +9,33 @@ import tempfile
 
 
 def package(source, target, env):
+    # cyd28-2usb is an upload alias for cyd28. Its separate build directory
+    # produces a different ELF, so it must not replace the canonical package.
+    if env.subst("$PIOENV") == "cyd28-2usb":
+        return
     root = Path(env.subst("$PROJECT_DIR"))
     version = env["PIG_BETA_VERSION"]
-    output = root / "builds/XiaoC5" / version
+    profiles = {
+        "wardriver": ("XiaoC5", "4Fig", "4 Fig", "seeed-xiao-esp32-c5", "esp32c5", 8),
+        "onefig": ("XiaoC5", "OneFig", "One Fig", "seeed-xiao-esp32-c5", "esp32c5", 8),
+        "cyd28": ("CYD28", "2USB", "2.8 Fig (two USB)", "figlicious-esp32-cyd28", "esp32", 4),
+        "nm-c5-cyd": ("NM-CYD-C5", "2.8Fig", "NM-CYD-C5", "figlicious-esp32c5-nm-cyd", "esp32c5", 16),
+    }
+    family, directory, edition, board, chip, flash_mb = profiles[env.subst("$PIOENV")]
+    framework_lib = Path(env.PioPlatform().get_package_dir("framework-arduinoespressif32-libs")) / chip / "lib/libnet80211.a"
+    wifi_lib = root / "updated-lib/libnet80211.a" if chip == "esp32c5" else framework_lib
+    wifi_library = "project-local ESP32-C5" if chip == "esp32c5" else "installed framework"
+    if not wifi_lib.is_file():
+        raise RuntimeError(str(wifi_lib) + " is missing")
+    wifi_lib_bytes = wifi_lib.read_bytes()
+    if not wifi_lib_bytes.startswith(b"!<arch>\n"):
+        raise RuntimeError(str(wifi_lib) + " is not a linker archive")
+    wifi_lib_sha256 = hashlib.sha256(wifi_lib_bytes).hexdigest()
+    if chip == "esp32c5" and wifi_lib_sha256 != env.get("PIG_NET80211_SHA256"):
+        raise RuntimeError("The linked ESP32-C5 Wi-Fi archive changed during the build")
+    output = root / "builds" / family / version / directory
     output.parent.mkdir(parents=True, exist_ok=True)
-    prefix = "figlicious-4Fig-" + version + "-XiaoC5"
+    prefix = "figlicious-" + directory + "-" + version + "-" + family
     images = [(int(str(offset), 0), Path(env.subst(str(path))))
               for offset, path in env.get("FLASH_EXTRA_IMAGES", [])]
     images.append((int(env.subst("$ESP32_APP_OFFSET"), 0), Path(str(target[0]))))
@@ -27,7 +49,7 @@ def package(source, target, env):
         staging = Path(temporary)
         for offset, path in images:
             data = path.read_bytes()
-            if not data or offset < end or offset + len(data) > 8 * 1024 * 1024:
+            if not data or offset < end or offset + len(data) > flash_mb * 1024 * 1024:
                 raise RuntimeError("Empty, overlapping or oversized flash image: " + str(path))
             merged.extend(b"\xff" * (offset - end))
             merged.extend(data)
@@ -46,21 +68,28 @@ def package(source, target, env):
         artifacts.append({"file": merged_name, "offset": "0x0", "bytes": len(merged),
                           "sha256": hashlib.sha256(merged).hexdigest()})
         packages = {}
-        for name in ("framework-arduinoespressif32", "framework-arduinoespressif32-libs", "toolchain-riscv32-esp", "tool-esptoolpy"):
+        elf = Path(env.subst("$BUILD_DIR/${PROGNAME}.elf"))
+        elf_name = prefix + "-firmware.elf"
+        shutil.copy2(elf, staging / elf_name)
+        diagnostic = {"file": elf_name, "bytes": elf.stat().st_size,
+                      "sha256": hashlib.sha256(elf.read_bytes()).hexdigest()}
+        toolchain = "toolchain-xtensa-esp-elf" if chip == "esp32" else "toolchain-riscv32-esp"
+        for name in ("framework-arduinoespressif32", "framework-arduinoespressif32-libs", toolchain, "tool-esptoolpy"):
             directory = env.PioPlatform().get_package_dir(name)
             if directory:
                 info = json.loads((Path(directory) / "package.json").read_text())
                 packages[name] = info.get("version", "unknown")
-        manifest = {"product": "FIGlicious", "edition": "4 Fig", "version": version, "board": "seeed-xiao-esp32-c5",
-                    "profile": "audit-beta", "flash_size": "8MB", "source_sha256": env["PIG_SOURCE_SHA256"],
+        manifest = {"product": "FIGlicious", "edition": edition, "version": version, "board": board,
+                    "profile": "audit-beta", "flash_size": str(flash_mb) + "MB", "source_sha256": env["PIG_SOURCE_SHA256"],
                     "platform": json.loads((Path(env.PioPlatform().get_dir()) / "platform.json").read_text())["version"], "packages": packages, "artifacts": artifacts,
-                    "hardware_tested": False, "wifi_library": "project archive", "wifi_library_sha256": env["PIG_NET80211_SHA256"]}
+                    "hardware_tested": False, "wifi_library": wifi_library,
+                    "wifi_library_sha256": wifi_lib_sha256, "diagnostic_elf": diagnostic}
         manifest_text = json.dumps(manifest, indent=2) + "\n"
         if (output / "manifest.json").exists() and (output / "manifest.json").read_text() != manifest_text:
             raise RuntimeError("Packaged inputs or binaries changed; increment VERSION instead of replacing this beta")
         (staging / "manifest.json").write_text(manifest_text)
-        (staging / "SHA256SUMS").write_text("".join(item["sha256"] + "  " + item["file"] + "\n" for item in artifacts))
-        instructions = "FIGlicious " + version + " / Seeed XIAO ESP32-C5 / audit beta\n\n"
+        (staging / "SHA256SUMS").write_text("".join(item["sha256"] + "  " + item["file"] + "\n" for item in artifacts + [diagnostic]))
+        instructions = "FIGlicious " + version + " / " + edition + " / " + board + " / audit beta\n\n"
         instructions += "Use either the merged image at 0x0 OR the individual images at the offsets below.\n"
         instructions += "Do not flash both sets. Flashing the merged image overwrites settings in its address range.\n"
         instructions += "No device was flashed or hardware-tested when producing this package.\n\n"

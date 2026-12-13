@@ -39,15 +39,19 @@ class WardriverUI {
   bool foxhunting_ = false;
   bool reconnectPanel_ = false;
   bool tattlePanel_ = false;
-  char reconnectStation_[18] = "FF:FF:FF:FF:FF:FF";
+  char reconnectStation_[18] = "00:00:00:00:00:00";
   bool dirty_ = true;
   uint32_t lastDrawMs_ = 0;
   uint32_t frameMs_ = 0;
-  // Render in strips: 15 KB rather than a 300 KB full framebuffer.
-  uint16_t strip_[480 * 16] = {};
-#if defined(FIGLICIOUS_CYD28)
-  uint16_t scaled_[320 * 12] = {};
+  struct RadarPoint { int16_t x, y; uint16_t color; };
+  RadarPoint radarPoints_[kMaxContacts] = {};
+  uint8_t sortedIds_[kMaxContacts] = {}, sortedCount_ = 0;
+#if defined(FIGLICIOUS_CYD28) || defined(FIGLICIOUS_NM_C5_CYD)
+  static constexpr int16_t kStripHeight = 4;
+#else
+  static constexpr int16_t kStripHeight = 16;
 #endif
+  uint16_t strip_[480 * kStripHeight] = {};
   int16_t stripY_ = -1;
 
   void initDisplay();
@@ -84,9 +88,12 @@ class WardriverUI {
   void drawSetup(const AppState& state);
   void drawDetail(const AppState& state);
   void drawTattle(const AppState& state, const ContactObservation& target);
+  void drawLoadingFrame(const AppState& state, uint8_t completedStages);
   void drawFrame(const AppState& state);
+  void flushStrip();
   void selectContact(const ContactObservation& contact, bool foxhunt);
   const ContactObservation* selectedContact(const AppState& state) const;
+  void cycleReconnectScope(const AppState& state, const ContactObservation& contact);
   uint8_t sortedContacts(const AppState& state, uint8_t* indices) const;
   static void radarPoint(const ContactObservation& contact, int16_t& x, int16_t& y);
   static const char* securityName(WifiSecurity security);

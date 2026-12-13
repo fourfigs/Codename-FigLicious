@@ -1,0 +1,56 @@
+{
+  "product": "FIGlicious",
+  "edition": "2.8 Fig (two USB)",
+  "version": "0.1.0-beta.9",
+  "board": "figlicious-esp32-cyd28",
+  "profile": "audit-beta",
+  "flash_size": "4MB",
+  "source_sha256": "3501fdeb074c4eb8f58cf4047e5681e48df94ff2618e59d53afd9f82c0b3cd04",
+  "platform": "1.1.0",
+  "packages": {
+    "framework-arduinoespressif32": "3.3.7",
+    "framework-arduinoespressif32-libs": "5.5.0+sha.87912cd291",
+    "toolchain-xtensa-esp-elf": "15.2.0+20251204",
+    "tool-esptoolpy": "5.6.0"
+  },
+  "artifacts": [
+    {
+      "file": "figlicious-2USB-0.1.0-beta.9-CYD28-bootloader.bin",
+      "offset": "0x1000",
+      "bytes": 23552,
+      "sha256": "f6e34bca19e4929acc1d5561b03cbd8941613c3247a4d4b41ba05b8972fc1f1c"
+    },
+    {
+      "file": "figlicious-2USB-0.1.0-beta.9-CYD28-partitions.bin",
+      "offset": "0x8000",
+      "bytes": 3072,
+      "sha256": "aaae2888c5a6a348004b5b436f47abb25ae32e72d9003902955a998eda723edd"
+    },
+    {
+      "file": "figlicious-2USB-0.1.0-beta.9-CYD28-boot_app0.bin",
+      "offset": "0xe000",
+      "bytes": 8192,
+      "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0"
+    },
+    {
+      "file": "figlicious-2USB-0.1.0-beta.9-CYD28-firmware.bin",
+      "offset": "0x10000",
+      "bytes": 2014304,
+      "sha256": "c950c292259dfc441fb61ff3261514f30218a4b4965bf2aa120dbdb5862b4a77"
+    },
+    {
+      "file": "figlicious-2USB-0.1.0-beta.9-CYD28-merged.bin",
+      "offset": "0x0",
+      "bytes": 2079840,
+      "sha256": "e3bf0635eb0ca2acb5dc8e6265a24fbae6b2e9f463f222a9172a582db191b494"
+    }
+  ],
+  "hardware_tested": false,
+  "wifi_library": "installed framework",
+  "wifi_library_sha256": "c6206601acf11076a9d95a7c6c325db46d518099d0521e21da2b9d196e1695ff",
+  "diagnostic_elf": {
+    "file": "figlicious-2USB-0.1.0-beta.9-CYD28-firmware.elf",
+    "bytes": 19000164,
+    "sha256": "67828d8394c0ac4fcb5c01c5a5231f130bc48d16b59533db2a864964feea11ee"
+  }
+}

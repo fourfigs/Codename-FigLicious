@@ -1,18 +1,30 @@
 #include "contact_store.h"
 #include "sighting_history.h"
 #include "client_facts.h"
+#include "network_marks.h"
 #include <Arduino.h>
+#include <Preferences.h>
 #include <string.h>
 #include <strings.h>
 #include <stdio.h>
+#if defined(FIGLICIOUS_LITTLE_PIG)
+#include "oui_alert.h"
+#include <array>
+#endif
 
 namespace ContactStore {
+#if defined(FIGLICIOUS_LITTLE_PIG)
+namespace {
+constexpr std::array<OuiAlertRule, 0> kOuiRules{};
+}
+#endif
 int observe(AppState& state, ContactProtocol protocol, bool isClient,
             const char* name, const char* address, const char* parentBssid,
             int rssi, uint8_t channel, WifiSecurity security) {
   int index = -1;
   for (uint8_t i = 0; i < state.contactCount; ++i)
     if (state.contacts[i].protocol == protocol && state.contacts[i].isClient == isClient && !strcasecmp(state.contacts[i].address, address)) { index = i; break; }
+  const bool newContact = index < 0;
   if (index < 0) {
     if (state.contactCount < kMaxContacts) index = state.contactCount++;
     else {
@@ -27,6 +39,25 @@ int observe(AppState& state, ContactProtocol protocol, bool isClient,
     strlcpy(state.contacts[index].address, address, sizeof(state.contacts[index].address));
   }
   auto& entry = state.contacts[index];
+  if (newContact && protocol == ContactProtocol::Wifi && !isClient) {
+    char key[14];
+    if (favoriteKey(address, key)) {
+      Preferences marks;
+      if (marks.begin("fig-marks", true)) { entry.starred = marks.getBool(key, false); marks.end(); }
+    }
+  }
+  entry.ouiWatched = protocol == ContactProtocol::Wifi && !isClient && watchedOui(address, state.watchedOuis);
+#if defined(FIGLICIOUS_LITTLE_PIG)
+  if (newContact) {
+    if (protocol == ContactProtocol::Wifi && !isClient) ++state.newNetworkEvents;
+    const char* label = matchOuiAlert(address, kOuiRules.data(), kOuiRules.size());
+    if (label) {
+      strlcpy(state.ouiAlertLabel, label, sizeof(state.ouiAlertLabel));
+      state.ouiAlertUntilMs = millis() + 8000;
+      ++state.ouiAlertEvents;
+    }
+  }
+#endif
   if (name && name[0]) strlcpy(entry.name, name, sizeof(entry.name));
   else if (!entry.name[0]) strlcpy(entry.name, address, sizeof(entry.name));
   if (parentBssid && parentBssid[0]) {
